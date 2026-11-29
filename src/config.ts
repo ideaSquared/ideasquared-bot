@@ -15,10 +15,12 @@ export interface Project {
 	key: string;
 	/** Display name used in messages */
 	name: string;
+	/** GitHub repository ("owner/name") that an alert's runbook path is linked into */
+	repo?: string;
 }
 
 export const PROJECTS: Record<string, Project> = {
-	ads: { key: 'ADS', name: 'AdoptDontShop' },
+	ads: { key: 'ADS', name: 'AdoptDontShop', repo: 'ideaSquared/adopt-dont-shop' },
 	pairflix: { key: 'PAIRFLIX', name: 'Pairflix' },
 	creatrgrid: { key: 'CREATRGRID', name: 'CreatrGrid' },
 	gaminginit: { key: 'GAMINGINIT', name: 'GamingInit' },

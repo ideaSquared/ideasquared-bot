@@ -65,8 +65,38 @@ describe('POST /alert/alertmanager/:project', () => {
 		expect(message.content).toBe('@everyone');
 		expect(message.allowed_mentions).toEqual({ parse: ['everyone'] });
 		expect(message.embeds[0].title).toBe('🚨 Firing: ServiceDown');
-		expect(message.embeds[0].description).toBe('service-pets is down\nNo scrape for 2 minutes\nRunbook: docs/runbooks/service-down.md');
+		expect(message.embeds[0].description).toBe(
+			'service-pets is down\nNo scrape for 2 minutes\nRunbook: [docs/runbooks/service-down.md](https://github.com/ideaSquared/adopt-dont-shop/blob/main/docs/runbooks/service-down.md)',
+		);
 		expect(message.embeds[0].footer.text).toBe('Alertmanager · AdoptDontShop');
+	});
+
+	it('names the environment in the title when the alert carries an env label', async () => {
+		await send({ ...firing, commonLabels: { ...firing.commonLabels, env: 'staging' } });
+		expect(posted()[0].message.embeds[0].title).toBe('🚨 Firing: ServiceDown (staging)');
+
+		await send({ ...firing, status: 'resolved', commonLabels: { ...firing.commonLabels, env: 'production' } });
+		expect(posted()[1].message.embeds[0].title).toBe('✅ Resolved: ServiceDown (production)');
+	});
+
+	it('leaves an env label that is not a plain name out of the title', async () => {
+		await send({ ...firing, commonLabels: { ...firing.commonLabels, env: '[x](https://evil.example)' } });
+		expect(posted()[0].message.embeds[0].title).toBe('🚨 Firing: ServiceDown');
+	});
+
+	it('prints a runbook that is not a repository path as plain text', async () => {
+		const withRunbook = (runbook: string) => ({
+			...firing,
+			alerts: [{ ...firing.alerts[0], annotations: { summary: 'down', runbook } }],
+		});
+		await send(withRunbook('../../secrets.md'));
+		await send(withRunbook('https://wiki.example/runbook'));
+		await send(withRunbook('docs/../../other/x.md'));
+		expect(posted().map((p) => p.message.embeds[0].description)).toEqual([
+			'down\nRunbook: ../../secrets.md',
+			'down\nRunbook: https://wiki.example/runbook',
+			'down\nRunbook: docs/../../other/x.md',
+		]);
 	});
 
 	it('treats a non-critical severity as a warning', async () => {

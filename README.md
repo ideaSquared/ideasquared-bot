@@ -87,8 +87,10 @@ Alertmanager cannot sign a body, so it posts its standard webhook JSON to `POST 
 `Authorization: Bearer <ALERT_SECRET>` (`http_config.authorization` with a `credentials_file` in `webhook_configs`).
 
 - Firing: 🚨 with an `@everyone` mention when the group's `severity` label is `critical`; ⚠️ with no ping otherwise.
-  The title is `Firing: <alertname>`; each alert's `summary`, `description` and `runbook` annotations make the
-  description.
+  The title is `Firing: <alertname>`, followed by `(<env>)` when the group has an `env` label (for example
+  `staging`); each alert's `summary`, `description` and `runbook` annotations make the description. A `runbook`
+  that is a path such as `docs/runbooks/x.md` becomes a link into the project's repository (`repo` in
+  `src/config.ts`, `main` branch).
 - Resolved: posted as ✅ `Resolved: <alertname>` with no ping.
 - Responses match `/alert`, with `401` for a missing or wrong token.
 
