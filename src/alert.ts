@@ -82,13 +82,18 @@ export const createAlertmanagerMessage = (payload: AlertmanagerPayload, project:
 	};
 };
 
+// Constant-time comparison of two secrets (both hashed first, so their lengths do not leak).
+export const secretsMatch = async (given: string, expected: string): Promise<boolean> => {
+	const encoder = new TextEncoder();
+	const [a, b] = await Promise.all(
+		[given, expected].map(async (v) => new Uint8Array(await crypto.subtle.digest('SHA-256', encoder.encode(v)))),
+	);
+	return crypto.subtle.timingSafeEqual(a, b);
+};
+
 // Constant-time check of `Authorization: Bearer <secret>`.
 export const verifyBearer = async (secret: string, header: string | null): Promise<boolean> => {
 	const match = /^Bearer (.+)$/.exec(header ?? '');
 	if (!match) return false;
-	const encoder = new TextEncoder();
-	const [given, expected] = await Promise.all(
-		[match[1], secret].map(async (v) => new Uint8Array(await crypto.subtle.digest('SHA-256', encoder.encode(v)))),
-	);
-	return crypto.subtle.timingSafeEqual(given, expected);
+	return secretsMatch(match[1], secret);
 };

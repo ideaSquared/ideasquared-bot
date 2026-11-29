@@ -19,9 +19,11 @@ import {
 	AlertSchema,
 	createAlertmanagerMessage,
 	createAlertMessage,
+	secretsMatch,
 	severityOf,
 	verifyBearer,
 } from './alert';
+import { GLITCHTIP_SECRET_PARAM, GlitchTipSchema, createGlitchTipMessage, glitchtipSecretEnvVar } from './glitchtip';
 import { updateBoard } from './board';
 import { DiscordError, logToBotLogs, postToChannel } from './discord';
 import { DomainBindings, checkDomain } from './domain';
@@ -359,6 +361,47 @@ const handleAlertmanager = async (request: Request, env: Env, projectKey: string
 	return Response.json({ ok: true });
 };
 
+// POST /alert/glitchtip/<project>?secret=<GLITCHTIP_WEBHOOK_SECRET_<PROJECT>>: GlitchTip's generic webhook. GlitchTip
+// cannot set headers, so the per-project secret is in the URL; neither the URL nor the secret is ever logged.
+const handleGlitchTip = async (request: Request, env: Env, projectKey: string): Promise<Response> => {
+	if (!Object.prototype.hasOwnProperty.call(PROJECTS, projectKey)) return new Response('Unknown project', { status: 400 });
+	const project = PROJECTS[projectKey];
+	const secretVar = glitchtipSecretEnvVar(project);
+	const secret = env[secretVar];
+	if (!secret) return new Response(`Error: ${secretVar} is not set`, { status: 503 });
+	const token = env.DISCORD_BOT_TOKEN;
+	if (!token) return new Response('Error: DISCORD_BOT_TOKEN is not set', { status: 500 });
+	const given = new URL(request.url).searchParams.get(GLITCHTIP_SECRET_PARAM);
+	if (!given || !(await secretsMatch(given, secret))) return new Response('Unauthorized', { status: 401 });
+
+	let parsed: unknown;
+	try {
+		parsed = await request.json();
+	} catch {
+		return new Response('Body is not JSON', { status: 400 });
+	}
+	const result = GlitchTipSchema.safeParse(parsed);
+	if (!result.success) return new Response('Invalid GlitchTip payload', { status: 400 });
+
+	const channelId = env[channelEnvVar(project, 'github')];
+	if (!channelId) {
+		const msg = `No channel configured for ${project.name} GlitchTip alert (expected ${channelEnvVar(project, 'github')})`;
+		await logToBotLogs(env, 'alert-no-channel', msg);
+		return new Response(`Error: ${msg}`, { status: 500 });
+	}
+
+	try {
+		await postToChannel(token, channelId, createGlitchTipMessage(result.data, project));
+	} catch (error) {
+		// Status only: Discord's response body can echo the alert, so it goes neither to the console nor to #bot-logs.
+		const reason = error instanceof DiscordError ? `HTTP ${error.status}` : 'request failed';
+		await logToBotLogs(env, 'alert-delivery-failed', `${project.name} GlitchTip alert delivery failed: ${reason}`);
+		return new Response('Error sending message to Discord', { status: 502 });
+	}
+	log.info('glitchtip alert posted', { project: projectKey });
+	return Response.json({ ok: true });
+};
+
 const getEventType = (request: Request): GitHubEventType | null => {
 	return request.headers.get('X-GitHub-Event') as GitHubEventType | null;
 };
@@ -400,6 +443,7 @@ export default {
 		if (projectPath === 'alert') return handleAlert(request, env);
 		if (projectPath.startsWith('alert/alertmanager/'))
 			return handleAlertmanager(request, env, projectPath.slice('alert/alertmanager/'.length));
+		if (projectPath.startsWith('alert/glitchtip/')) return handleGlitchTip(request, env, projectPath.slice('alert/glitchtip/'.length));
 		const project = PROJECTS[projectPath];
 		if (!project) {
 			return new Response('Unknown project', { status: 404 });
