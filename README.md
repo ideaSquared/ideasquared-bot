@@ -86,7 +86,7 @@ alert to `<project>-github` (private) with an `@everyone` mention, as an embed t
 Alertmanager cannot sign a body, so it posts its standard webhook JSON to `POST /alert/alertmanager/<project>` with
 `Authorization: Bearer <ALERT_SECRET>` (`http_config.authorization` with a `credentials_file` in `webhook_configs`).
 
-- Firing: posted like any alert, with `@everyone`; 🚨 when the group's `severity` label is `critical`, ⚠️ otherwise.
+- Firing: 🚨 with an `@everyone` mention when the group's `severity` label is `critical`; ⚠️ with no ping otherwise.
   The title is `Firing: <alertname>`; each alert's `summary`, `description` and `runbook` annotations make the
   description.
 - Resolved: posted as ✅ `Resolved: <alertname>` with no ping.
