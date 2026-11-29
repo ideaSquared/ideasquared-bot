@@ -1,4 +1,5 @@
-// Operational alerts from ideaSquared products (POST /alert), posted to the project's github channel with @everyone.
+// Operational alerts from ideaSquared products, posted to the project's github channel. POST /alert always pings
+// @everyone; Alertmanager alerts ping @everyone only when firing at critical severity.
 import { z } from 'zod';
 import { Project } from './config';
 
@@ -57,15 +58,18 @@ const describeAlert = (a: AlertmanagerPayload['alerts'][number]): string =>
 export const severityOf = (payload: AlertmanagerPayload): Alert['severity'] =>
 	payload.commonLabels.severity === 'critical' ? 'critical' : 'warning';
 
-// Firing pings @everyone like any alert; resolved is posted without a ping so recoveries don't wake anyone.
+// Only a critical firing alert pings @everyone; a warning firing alert and a resolved alert post the same embed
+// without a ping, so noisy warnings and recoveries don't wake anyone.
 export const createAlertmanagerMessage = (payload: AlertmanagerPayload, project: Project) => {
 	const firing = payload.status === 'firing';
-	const style = firing ? STYLES[severityOf(payload)] : RESOLVED;
+	const severity = severityOf(payload);
+	const ping = firing && severity === 'critical';
+	const style = firing ? STYLES[severity] : RESOLVED;
 	const name = payload.commonLabels.alertname ?? payload.alerts[0]?.labels.alertname ?? 'Alert';
 	const details = payload.alerts.map(describeAlert).filter(Boolean).join('\n\n');
 	return {
-		...(firing ? { content: '@everyone' } : {}),
-		allowed_mentions: { parse: firing ? ['everyone'] : [] },
+		...(ping ? { content: '@everyone' } : {}),
+		allowed_mentions: { parse: ping ? ['everyone'] : [] },
 		embeds: [
 			{
 				title: `${style.emoji} ${firing ? 'Firing' : 'Resolved'}: ${name}`.slice(0, 256),
