@@ -23,6 +23,8 @@ export interface Snapshot {
 	listing: Listing | null;
 	/** Set by older versions while the listing fetch was failing */
 	listingFailing?: boolean;
+	/** When the listing was last fetched, whether or not it worked */
+	listingCheckedAt?: string;
 	/** Listing fetches that have failed in a row */
 	listingFailures?: number;
 }
@@ -35,9 +37,12 @@ export interface HistoryEntry {
 const SNAPSHOT_KEY = 'snapshot';
 const HISTORY_KEY = 'history';
 const HISTORY_LIMIT = 500;
-// Afternic turns the watcher away now and then (403, 524) and recovers by the next run, so the warning
-// waits for this many failures in a row (the cron runs every 30 minutes) and is then sent once.
-export const LISTING_FAILURE_THRESHOLD = 4;
+// The listing is fetched far less often than the cron runs: a price change is not urgent, and Afternic
+// turns away frequent automated requests (403, 524). The interval sits just under 6 hours so a run that
+// starts a few seconds early still counts.
+export const LISTING_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000 - 5 * 60 * 1000;
+// The warning waits for this many failed listing checks in a row and is then sent once.
+export const LISTING_FAILURE_THRESHOLD = 2;
 const USER_AGENT = 'ideaSquared-domain-watcher/1.0 (+https://github.com/ideaSquared/ideasquared-bot)';
 
 // Statuses meaning the domain is about to drop and could soon be registered.
@@ -160,7 +165,7 @@ const buildAlert = (domain: string, s: Snapshot, changes: string[]) => {
 	};
 };
 
-export const checkDomain = async (env: Env, bindings: DomainBindings): Promise<void> => {
+export const checkDomain = async (env: Env, bindings: DomainBindings, now: Date = new Date()): Promise<void> => {
 	const kv = bindings.DOMAIN_WATCH;
 	const token = env.DISCORD_BOT_TOKEN;
 	const channelId = env[DOMAIN_ALERTS_ENV_VAR];
@@ -178,25 +183,36 @@ export const checkDomain = async (env: Env, bindings: DomainBindings): Promise<v
 		const rdap = await fetchRdap(WATCHED_DOMAIN);
 
 		// Listing is best effort: if it fails, keep the last known listing and report once it has kept failing.
+		// A snapshot from an older version that was already failing has had its warning.
+		const failuresBefore = prev?.listingFailures ?? (prev?.listingFailing ? LISTING_FAILURE_THRESHOLD : 0);
+		const lastChecked = prev?.listingCheckedAt ? Date.parse(prev.listingCheckedAt) : undefined;
+		const due = lastChecked === undefined || now.getTime() - lastChecked >= LISTING_CHECK_INTERVAL_MS;
 		let listing = prev?.listing ?? null;
-		let listingFailures = 0;
-		try {
-			listing = await fetchListing(WATCHED_DOMAIN);
-		} catch (e) {
-			// A snapshot from an older version that was already failing has had its warning.
-			listingFailures = (prev?.listingFailures ?? (prev?.listingFailing ? LISTING_FAILURE_THRESHOLD : 0)) + 1;
-			if (listingFailures === LISTING_FAILURE_THRESHOLD) {
-				await logToBotLogs(env, 'domain-listing-failed', `Domain watcher: listing check failed — ${e instanceof Error ? e.message : e}`, e);
+		let listingFailures = due ? 0 : failuresBefore;
+		if (due) {
+			try {
+				listing = await fetchListing(WATCHED_DOMAIN);
+			} catch (e) {
+				listingFailures = failuresBefore + 1;
+				if (listingFailures === LISTING_FAILURE_THRESHOLD) {
+					await logToBotLogs(
+						env,
+						'domain-listing-failed',
+						`Domain watcher: listing check failed — ${e instanceof Error ? e.message : e}`,
+						e,
+					);
+				}
 			}
 		}
+		const listingCheckedAt = due ? now.toISOString() : prev?.listingCheckedAt;
 
-		const next: Snapshot = { ...rdap, listing, listingFailures };
+		const next: Snapshot = { ...rdap, listing, listingFailures, listingCheckedAt };
 		const changes = prev ? diffSnapshots(prev, next) : ['Watching started'];
 
 		if (changes.length > 0) {
 			await postToChannel(token, channelId, buildAlert(WATCHED_DOMAIN, next, changes));
 			const history = (await kv.get<HistoryEntry[]>(HISTORY_KEY, 'json')) ?? [];
-			history.push({ at: new Date().toISOString(), changes });
+			history.push({ at: now.toISOString(), changes });
 			await kv.put(HISTORY_KEY, JSON.stringify(history.slice(-HISTORY_LIMIT)));
 		}
 		await kv.put(SNAPSHOT_KEY, JSON.stringify(next));

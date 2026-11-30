@@ -168,7 +168,7 @@ A cron trigger (every 30 minutes) watches `ideasquared.com` (`WATCHED_DOMAIN` in
 
 - RDAP (Verisign): registration status, registrar, registration/expiry dates, nameservers. A 404 means the domain is unregistered → "Available for registration / Register immediately".
 - `redemption period` / `pending delete` statuses are flagged as urgent (the domain is about to drop).
-- Afternic listing (GoDaddy aftermarket): for-sale flag, buy-now price, minimum bid, seller. Best effort: if the page can't be fetched 4 runs in a row, `#bot-logs` is warned once and the last known listing is kept.
+- Afternic listing (GoDaddy aftermarket): for-sale flag, buy-now price, minimum bid, seller. Fetched every 6 hours, not every run. Best effort: if the page can't be fetched twice in a row (12 hours), `#bot-logs` is warned once and the last known listing is kept.
 
 The first run posts a baseline alert. The latest snapshot and a change history (last 500 entries) are kept in the `DOMAIN_WATCH` KV namespace under the `snapshot` and `history` keys:
 
