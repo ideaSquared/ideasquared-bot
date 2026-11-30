@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { checkDomain } from '../src/domain';
+import { checkDomain, LISTING_FAILURE_THRESHOLD } from '../src/domain';
 
 const env = { DISCORD_BOT_TOKEN: 'bot-token', DISCORD_CHANNEL_DOMAIN_ALERTS: 'domain-id', DISCORD_CHANNEL_BOT_LOGS: 'logs-id' };
 
@@ -116,14 +116,28 @@ describe('domain watcher', () => {
 		expect(fields.find((f: { name: string }) => f.name === 'Action').value).toBe('Register immediately');
 	});
 
-	it('warns bot-logs once when the listing fetch fails, keeping the last known listing', async () => {
+	it('stays quiet when the listing fetch fails briefly and then recovers', async () => {
+		const kv = fakeKv();
+		await checkDomain(env, { DOMAIN_WATCH: kv });
+		fetchMock.mockClear();
+		for (let round = 0; round < 3; round++) {
+			listingRes = () => new Response('blocked', { status: 403 });
+			for (let run = 1; run < LISTING_FAILURE_THRESHOLD; run++) await checkDomain(env, { DOMAIN_WATCH: kv });
+			listingRes = () => new Response(afternic());
+			await checkDomain(env, { DOMAIN_WATCH: kv });
+		}
+		expect(posts('logs-id')).toHaveLength(0);
+		expect(posts('domain-id')).toHaveLength(0);
+	});
+
+	it('warns bot-logs once when the listing fetch keeps failing, keeping the last known listing', async () => {
 		const kv = fakeKv();
 		await checkDomain(env, { DOMAIN_WATCH: kv });
 		listingRes = () => new Response('blocked', { status: 403 });
 		fetchMock.mockClear();
-		await checkDomain(env, { DOMAIN_WATCH: kv });
-		await checkDomain(env, { DOMAIN_WATCH: kv });
+		for (let run = 0; run < LISTING_FAILURE_THRESHOLD * 2; run++) await checkDomain(env, { DOMAIN_WATCH: kv });
 		expect(posts('logs-id')).toHaveLength(1);
+		expect(posts('logs-id')[0].content).toContain('Afternic 403');
 		expect(posts('domain-id')).toHaveLength(0);
 		expect(JSON.parse(kv.store.get('snapshot')!).listing.buyNow).toBe(5000);
 

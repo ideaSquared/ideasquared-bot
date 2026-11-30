@@ -34,6 +34,7 @@ import { SHIP_SECRET_ENV_VAR, SHIP_SIGNATURE_HEADER, ShipReport, createShipEmbed
 
 // Durable Object classes must be exported from the Worker's main module.
 export { ShipBoard } from './board';
+export { LogThrottle } from './throttle';
 
 export interface GitHubRepository {
 	name: string;
@@ -427,136 +428,143 @@ export default {
 		if (controller.cron === GITHUB_STATUS_CRON) ctx.waitUntil(checkGitHubStatus(env, env as unknown as StatusBindings));
 	},
 
-	async fetch(request: Request, env: Env): Promise<Response> {
-		// Health check for deploys (ideaSquared/shipper polls it and rolls back if it never answers)
-		if (request.method === 'GET' && new URL(request.url).pathname === '/health') {
-			return new Response('ok', { status: 200 });
-		}
+	// GitHub drops the connection after 10 seconds; waitUntil lets a delivery that is still retrying finish.
+	async fetch(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
+		const response = handleRequest(request, env);
+		ctx?.waitUntil(response.catch(() => undefined));
+		return response;
+	},
+};
 
-		if (request.method !== 'POST') {
-			return new Response('Method Not Allowed', { status: 405 });
-		}
+const handleRequest = async (request: Request, env: Env): Promise<Response> => {
+	// Health check for deploys (ideaSquared/shipper polls it and rolls back if it never answers)
+	if (request.method === 'GET' && new URL(request.url).pathname === '/health') {
+		return new Response('ok', { status: 200 });
+	}
 
-		// Route by project: POST /<project>
-		const projectPath = new URL(request.url).pathname.replace(/^\/+|\/+$/g, '').toLowerCase();
-		if (projectPath === 'ship') return handleShip(request, env);
-		if (projectPath === 'alert') return handleAlert(request, env);
-		if (projectPath.startsWith('alert/alertmanager/'))
-			return handleAlertmanager(request, env, projectPath.slice('alert/alertmanager/'.length));
-		if (projectPath.startsWith('alert/glitchtip/')) return handleGlitchTip(request, env, projectPath.slice('alert/glitchtip/'.length));
-		const project = PROJECTS[projectPath];
-		if (!project) {
-			return new Response('Unknown project', { status: 404 });
-		}
+	if (request.method !== 'POST') {
+		return new Response('Method Not Allowed', { status: 405 });
+	}
 
-		const token = env.DISCORD_BOT_TOKEN;
-		if (!token) {
-			return new Response('Error: DISCORD_BOT_TOKEN is not set', { status: 500 });
-		}
+	// Route by project: POST /<project>
+	const projectPath = new URL(request.url).pathname.replace(/^\/+|\/+$/g, '').toLowerCase();
+	if (projectPath === 'ship') return handleShip(request, env);
+	if (projectPath === 'alert') return handleAlert(request, env);
+	if (projectPath.startsWith('alert/alertmanager/'))
+		return handleAlertmanager(request, env, projectPath.slice('alert/alertmanager/'.length));
+	if (projectPath.startsWith('alert/glitchtip/')) return handleGlitchTip(request, env, projectPath.slice('alert/glitchtip/'.length));
+	const project = PROJECTS[projectPath];
+	if (!project) {
+		return new Response('Unknown project', { status: 404 });
+	}
 
-		// Authenticate the sender with the project-scoped secret
-		const secret = env[secretEnvVar(project)];
-		if (!secret) {
-			return new Response(`Error: ${secretEnvVar(project)} is not set`, { status: 500 });
-		}
-		const rawBody = await request.text();
-		if (!(await verifySignature(secret, rawBody, request.headers.get('X-Hub-Signature-256')))) {
-			return new Response('Invalid signature', { status: 401 });
-		}
+	const token = env.DISCORD_BOT_TOKEN;
+	if (!token) {
+		return new Response('Error: DISCORD_BOT_TOKEN is not set', { status: 500 });
+	}
 
-		try {
-			// GitHub sends a ping when a webhook is created; confirm it in the project's github channel
-			if (request.headers.get('X-GitHub-Event') === 'ping') {
-				const channelId = env[channelEnvVar(project, 'github')];
-				if (!channelId) {
-					const msg = `No channel configured for ${project.name} ping (expected ${channelEnvVar(project, 'github')})`;
-					await logToBotLogs(env, 'ping-no-channel', msg);
-					return new Response(`Error: ${msg}`, { status: 500 });
-				}
-				const ping: GitHubWebhookPayload & { zen?: string } = JSON.parse(rawBody);
-				await postToChannel(token, channelId, {
-					embeds: [
-						{
-							title: `${project.name}${ping.repository?.name ? ` / ${ping.repository.name}` : ''} - Webhook initialised`,
-							url: ping.repository?.html_url,
-							color: 0x2eb67d,
-							description: ping.zen ? `_${ping.zen}_` : undefined,
-							timestamp: new Date().toISOString(),
-							footer: { text: 'ideaSquared Bot' },
-						},
-					],
-				});
-				return new Response('Pong', { status: 200 });
-			}
+	// Authenticate the sender with the project-scoped secret
+	const secret = env[secretEnvVar(project)];
+	if (!secret) {
+		return new Response(`Error: ${secretEnvVar(project)} is not set`, { status: 500 });
+	}
+	const rawBody = await request.text();
+	if (!(await verifySignature(secret, rawBody, request.headers.get('X-Hub-Signature-256')))) {
+		return new Response('Invalid signature', { status: 401 });
+	}
 
-			const eventType = getEventType(request);
-			if (!isEventEnabled(eventType)) {
-				return new Response('Event type not enabled', { status: 200 });
-			}
-
-			const payload: GitHubWebhookPayload = JSON.parse(rawBody);
-
-			if (!payload.repository || !payload.sender || !payload.repository.name || !payload.sender.login) {
-				return new Response('Invalid payload structure', { status: 400 });
-			}
-
-			// Only announce a release once, when it is published
-			if (eventType === 'release' && payload.action !== 'published') {
-				return new Response('Release action ignored', { status: 200 });
-			}
-
-			// Only announce deployments once they finish
-			if (eventType === 'deployment_status' && !FINAL_DEPLOYMENT_STATES.includes(payload.deployment_status?.state ?? '')) {
-				return new Response('Deployment state ignored', { status: 200 });
-			}
-
-			// Only Cloudflare Workers Builds check runs, once completed (CI test runs etc. are ignored)
-			if (eventType === 'check_run' && (payload.action !== 'completed' || payload.check_run?.app?.slug !== CLOUDFLARE_BUILDS_APP_SLUG)) {
-				return new Response('Check run ignored', { status: 200 });
-			}
-
-			const channels = resolveChannels(env, project, EVENT_ROUTES[eventType]);
-			if (channels.length === 0) {
-				const msg = `No channels configured for ${project.name} ${eventType} (expected ${EVENT_ROUTES[eventType]
-					.map((k) => channelEnvVar(project, k))
-					.join(', ')})`;
-				await logToBotLogs(env, 'webhook-no-channels', msg);
+	try {
+		// GitHub sends a ping when a webhook is created; confirm it in the project's github channel
+		if (request.headers.get('X-GitHub-Event') === 'ping') {
+			const channelId = env[channelEnvVar(project, 'github')];
+			if (!channelId) {
+				const msg = `No channel configured for ${project.name} ping (expected ${channelEnvVar(project, 'github')})`;
+				await logToBotLogs(env, 'ping-no-channel', msg);
 				return new Response(`Error: ${msg}`, { status: 500 });
 			}
+			const ping: GitHubWebhookPayload & { zen?: string } = JSON.parse(rawBody);
+			await postToChannel(token, channelId, {
+				embeds: [
+					{
+						title: `${project.name}${ping.repository?.name ? ` / ${ping.repository.name}` : ''} - Webhook initialised`,
+						url: ping.repository?.html_url,
+						color: 0x2eb67d,
+						description: ping.zen ? `_${ping.zen}_` : undefined,
+						timestamp: new Date().toISOString(),
+						footer: { text: 'ideaSquared Bot' },
+					},
+				],
+			});
+			return new Response('Pong', { status: 200 });
+		}
 
-			// Partial config: still deliver to what's configured, but flag what's missing
-			const missing = EVENT_ROUTES[eventType].filter((k) => !channels.some((c) => c.kind === k));
-			if (missing.length > 0) {
-				await logToBotLogs(
-					env,
-					'webhook-missing-channels',
-					`${project.name} ${eventType}: missing ${missing.map((k) => channelEnvVar(project, k)).join(', ')}`,
-				);
-			}
+		const eventType = getEventType(request);
+		if (!isEventEnabled(eventType)) {
+			return new Response('Event type not enabled', { status: 200 });
+		}
 
-			const body = createDiscordEmbed(payload, eventType, project);
-			const results = await Promise.allSettled(channels.map((c) => postToChannel(token, c.id, body)));
+		const payload: GitHubWebhookPayload = JSON.parse(rawBody);
 
-			const failures = results.flatMap((r, i) =>
-				r.status === 'rejected' ? [`${channels[i].kind}: ${r.reason instanceof Error ? r.reason.message : r.reason}`] : [],
-			);
-			if (failures.length > 0) {
-				await logToBotLogs(
-					env,
-					'webhook-delivery-failed',
-					`${project.name} ${eventType} delivery failed — ${failures.join('; ')}`,
-					results.find((r) => r.status === 'rejected')?.reason,
-				);
-			}
-			if (failures.length === channels.length) {
-				return new Response('Error sending message to Discord', { status: 502 });
-			}
+		if (!payload.repository || !payload.sender || !payload.repository.name || !payload.sender.login) {
+			return new Response('Invalid payload structure', { status: 400 });
+		}
 
-			return new Response('Webhook processed successfully!', { status: 200 });
-		} catch (error) {
-			const msg = error instanceof Error ? error.message : String(error);
-			await logToBotLogs(env, 'webhook-error', `${project.name} webhook error: ${msg}`, error);
+		// Only announce a release once, when it is published
+		if (eventType === 'release' && payload.action !== 'published') {
+			return new Response('Release action ignored', { status: 200 });
+		}
+
+		// Only announce deployments once they finish
+		if (eventType === 'deployment_status' && !FINAL_DEPLOYMENT_STATES.includes(payload.deployment_status?.state ?? '')) {
+			return new Response('Deployment state ignored', { status: 200 });
+		}
+
+		// Only Cloudflare Workers Builds check runs, once completed (CI test runs etc. are ignored)
+		if (eventType === 'check_run' && (payload.action !== 'completed' || payload.check_run?.app?.slug !== CLOUDFLARE_BUILDS_APP_SLUG)) {
+			return new Response('Check run ignored', { status: 200 });
+		}
+
+		const channels = resolveChannels(env, project, EVENT_ROUTES[eventType]);
+		if (channels.length === 0) {
+			const msg = `No channels configured for ${project.name} ${eventType} (expected ${EVENT_ROUTES[eventType]
+				.map((k) => channelEnvVar(project, k))
+				.join(', ')})`;
+			await logToBotLogs(env, 'webhook-no-channels', msg);
 			return new Response(`Error: ${msg}`, { status: 500 });
 		}
-	},
+
+		// Partial config: still deliver to what's configured, but flag what's missing
+		const missing = EVENT_ROUTES[eventType].filter((k) => !channels.some((c) => c.kind === k));
+		if (missing.length > 0) {
+			await logToBotLogs(
+				env,
+				'webhook-missing-channels',
+				`${project.name} ${eventType}: missing ${missing.map((k) => channelEnvVar(project, k)).join(', ')}`,
+			);
+		}
+
+		const body = createDiscordEmbed(payload, eventType, project);
+		const results = await Promise.allSettled(channels.map((c) => postToChannel(token, c.id, body)));
+
+		const failures = results.flatMap((r, i) =>
+			r.status === 'rejected' ? [`${channels[i].kind}: ${r.reason instanceof Error ? r.reason.message : r.reason}`] : [],
+		);
+		if (failures.length > 0) {
+			await logToBotLogs(
+				env,
+				'webhook-delivery-failed',
+				`${project.name} ${eventType} delivery failed — ${failures.join('; ')}`,
+				results.find((r) => r.status === 'rejected')?.reason,
+			);
+		}
+		if (failures.length === channels.length) {
+			return new Response('Error sending message to Discord', { status: 502 });
+		}
+
+		return new Response('Webhook processed successfully!', { status: 200 });
+	} catch (error) {
+		const msg = error instanceof Error ? error.message : String(error);
+		await logToBotLogs(env, 'webhook-error', `${project.name} webhook error: ${msg}`, error);
+		return new Response(`Error: ${msg}`, { status: 500 });
+	}
 };

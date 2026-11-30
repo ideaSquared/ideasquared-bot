@@ -21,8 +21,10 @@ export interface Snapshot {
 	nameservers: string[];
 	/** Last known aftermarket listing */
 	listing: Listing | null;
-	/** True while the listing fetch is failing, so the warning is sent once, not every run */
+	/** Set by older versions while the listing fetch was failing */
 	listingFailing?: boolean;
+	/** Listing fetches that have failed in a row */
+	listingFailures?: number;
 }
 
 export interface HistoryEntry {
@@ -33,6 +35,9 @@ export interface HistoryEntry {
 const SNAPSHOT_KEY = 'snapshot';
 const HISTORY_KEY = 'history';
 const HISTORY_LIMIT = 500;
+// Afternic turns the watcher away now and then (403, 524) and recovers by the next run, so the warning
+// waits for this many failures in a row (the cron runs every 30 minutes) and is then sent once.
+export const LISTING_FAILURE_THRESHOLD = 4;
 const USER_AGENT = 'ideaSquared-domain-watcher/1.0 (+https://github.com/ideaSquared/ideasquared-bot)';
 
 // Statuses meaning the domain is about to drop and could soon be registered.
@@ -172,19 +177,20 @@ export const checkDomain = async (env: Env, bindings: DomainBindings): Promise<v
 		const prev = await kv.get<Snapshot>(SNAPSHOT_KEY, 'json');
 		const rdap = await fetchRdap(WATCHED_DOMAIN);
 
-		// Listing is best effort: if it fails, keep the last known listing and only report the transition to failing.
+		// Listing is best effort: if it fails, keep the last known listing and report once it has kept failing.
 		let listing = prev?.listing ?? null;
-		let listingFailing = false;
+		let listingFailures = 0;
 		try {
 			listing = await fetchListing(WATCHED_DOMAIN);
 		} catch (e) {
-			listingFailing = true;
-			if (!prev?.listingFailing) {
+			// A snapshot from an older version that was already failing has had its warning.
+			listingFailures = (prev?.listingFailures ?? (prev?.listingFailing ? LISTING_FAILURE_THRESHOLD : 0)) + 1;
+			if (listingFailures === LISTING_FAILURE_THRESHOLD) {
 				await logToBotLogs(env, 'domain-listing-failed', `Domain watcher: listing check failed — ${e instanceof Error ? e.message : e}`, e);
 			}
 		}
 
-		const next: Snapshot = { ...rdap, listing, listingFailing };
+		const next: Snapshot = { ...rdap, listing, listingFailures };
 		const changes = prev ? diffSnapshots(prev, next) : ['Watching started'];
 
 		if (changes.length > 0) {
