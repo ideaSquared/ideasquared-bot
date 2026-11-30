@@ -24,7 +24,9 @@ Events → channels (see `src/config.ts`):
 
 Deployments: subscribe the webhook to **Deployment statuses** if the repo deploys via a GitHub Actions job with an `environment`, or **Check runs** if it deploys via Cloudflare Workers Builds.
 
-Failures and misconfiguration are reported to `#bot-logs`.
+Failures and misconfiguration are reported to `#bot-logs`. The same report is posted at most once every 10 minutes
+(the `LogThrottle` Durable Object, `LOG_THROTTLE` binding); the next one says how many were held back. A send that
+Discord rate-limits is retried for up to 8 seconds.
 
 ## Deploy reports from shipper
 
@@ -166,7 +168,7 @@ A cron trigger (every 30 minutes) watches `ideasquared.com` (`WATCHED_DOMAIN` in
 
 - RDAP (Verisign): registration status, registrar, registration/expiry dates, nameservers. A 404 means the domain is unregistered → "Available for registration / Register immediately".
 - `redemption period` / `pending delete` statuses are flagged as urgent (the domain is about to drop).
-- Afternic listing (GoDaddy aftermarket): for-sale flag, buy-now price, minimum bid, seller. Best effort: if the page can't be fetched, `#bot-logs` is warned once and the last known listing is kept.
+- Afternic listing (GoDaddy aftermarket): for-sale flag, buy-now price, minimum bid, seller. Best effort: if the page can't be fetched 4 runs in a row, `#bot-logs` is warned once and the last known listing is kept.
 
 The first run posts a baseline alert. The latest snapshot and a change history (last 500 entries) are kept in the `DOMAIN_WATCH` KV namespace under the `snapshot` and `history` keys:
 
