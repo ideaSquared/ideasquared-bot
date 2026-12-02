@@ -39,6 +39,14 @@ describe('decide', () => {
 		expect(decide(state, 'b', 1).decision.post).toBe(true);
 		expect(Object.keys(decide(state, 'b', THROTTLE_WINDOW_MS + 1).state)).toEqual(['b']);
 	});
+
+	it('keeps the held-back count of an expired report when a different report arrives', () => {
+		const a1 = decide({}, 'a', 0);
+		const a2 = decide(a1.state, 'a', 1);
+		const a3 = decide(a2.state, 'a', 2);
+		const b = decide(a3.state, 'b', THROTTLE_WINDOW_MS + 1);
+		expect(decide(b.state, 'a', THROTTLE_WINDOW_MS + 2).decision).toEqual({ post: true, suppressed: 2 });
+	});
 });
 
 describe('throttleKey', () => {
@@ -47,6 +55,12 @@ describe('throttleKey', () => {
 		const b = throttleKey('webhook-delivery-failed', 'ADS issues delivery failed: {"retry_after": 0.94}');
 		expect(a).toBe(b);
 		expect(throttleKey('webhook-delivery-failed', 'Pairflix issues delivery failed')).not.toBe(a);
+	});
+
+	it('keeps reports with different HTTP statuses apart', () => {
+		expect(throttleKey('alert-delivery-failed', 'Alert delivery failed: HTTP 429')).not.toBe(
+			throttleKey('alert-delivery-failed', 'Alert delivery failed: HTTP 403'),
+		);
 	});
 });
 

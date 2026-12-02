@@ -14,10 +14,13 @@ export type ThrottleState = Record<string, Entry>;
 export type Decision = { post: boolean; suppressed: number };
 
 // Reports that differ only in numbers (a retry delay, a channel id) count as the same report.
-export const throttleKey = (event: string, message: string): string => `${event}|${message.replace(/\d+(?:\.\d+)?/g, '#')}`.slice(0, 512);
+// An HTTP status is kept: a 403 after a burst of 429s is a different failure and must get through.
+export const throttleKey = (event: string, message: string): string =>
+	`${event}|${message.replace(/(?<!HTTP |\d)\d+(?:\.\d+)?/g, '#')}`.slice(0, 512);
 
 export const decide = (state: ThrottleState, key: string, now: number): { state: ThrottleState; decision: Decision } => {
-	const live = Object.fromEntries(Object.entries(state).filter(([k, e]) => k === key || e.until > now));
+	// An expired entry with a held-back count is kept until its report comes again and posts that count.
+	const live = Object.fromEntries(Object.entries(state).filter(([k, e]) => k === key || e.until > now || e.suppressed > 0));
 	const entry = live[key];
 	if (entry && entry.until > now) {
 		return { state: { ...live, [key]: { ...entry, suppressed: entry.suppressed + 1 } }, decision: { post: false, suppressed: 0 } };
