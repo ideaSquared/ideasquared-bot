@@ -1,4 +1,5 @@
-// Operational alerts from ideaSquared products (POST /alert), posted to the project's github channel with @everyone.
+// Operational alerts from ideaSquared products, posted to the project's github channel. POST /alert always pings
+// @everyone; Alertmanager alerts ping @everyone only when firing at critical severity.
 import { z } from 'zod';
 import { Project } from './config';
 
@@ -49,26 +50,48 @@ export type AlertmanagerPayload = z.infer<typeof AlertmanagerSchema>;
 const RESOLVED = { emoji: '✅', color: 0x2eb67d };
 const MAX_DETAILS = 1500;
 
-const describeAlert = (a: AlertmanagerPayload['alerts'][number]): string =>
-	[a.annotations.summary, a.annotations.description, a.annotations.runbook ? `Runbook: ${a.annotations.runbook}` : undefined]
-		.filter(Boolean)
-		.join('\n');
+// A runbook annotation is a path in the product's repository (docs/runbooks/x.md). Link it when the project names
+// its repository and the value is a plain relative path; anything else is printed as it came.
+const RUNBOOK_PATH = /^[\w-]+(\/[\w.-]+)*\.md$/;
+const DEFAULT_BRANCH = 'main';
+
+const runbookLine = (runbook: string | undefined, project: Project): string | undefined => {
+	if (!runbook) return undefined;
+	if (!project.repo || !RUNBOOK_PATH.test(runbook) || runbook.includes('..')) return `Runbook: ${runbook}`;
+	return `Runbook: [${runbook}](https://github.com/${project.repo}/blob/${DEFAULT_BRANCH}/${runbook})`;
+};
+
+const describeAlert = (a: AlertmanagerPayload['alerts'][number], project: Project): string =>
+	[a.annotations.summary, a.annotations.description, runbookLine(a.annotations.runbook, project)].filter(Boolean).join('\n');
+
+// The environment that fired (Prometheus `env` external label), shown only when it is a plain name.
+const ENV_NAME = /^[a-z][a-z0-9-]{0,31}$/;
+const envSuffix = (payload: AlertmanagerPayload): string => {
+	const env = payload.commonLabels.env;
+	return env && ENV_NAME.test(env) ? ` (${env})` : '';
+};
 
 export const severityOf = (payload: AlertmanagerPayload): Alert['severity'] =>
 	payload.commonLabels.severity === 'critical' ? 'critical' : 'warning';
 
-// Firing pings @everyone like any alert; resolved is posted without a ping so recoveries don't wake anyone.
+// Only a critical firing alert pings @everyone; a warning firing alert and a resolved alert post the same embed
+// without a ping, so noisy warnings and recoveries don't wake anyone.
 export const createAlertmanagerMessage = (payload: AlertmanagerPayload, project: Project) => {
 	const firing = payload.status === 'firing';
-	const style = firing ? STYLES[severityOf(payload)] : RESOLVED;
+	const severity = severityOf(payload);
+	const ping = firing && severity === 'critical';
+	const style = firing ? STYLES[severity] : RESOLVED;
 	const name = payload.commonLabels.alertname ?? payload.alerts[0]?.labels.alertname ?? 'Alert';
-	const details = payload.alerts.map(describeAlert).filter(Boolean).join('\n\n');
+	const details = payload.alerts
+		.map((a) => describeAlert(a, project))
+		.filter(Boolean)
+		.join('\n\n');
 	return {
-		...(firing ? { content: '@everyone' } : {}),
-		allowed_mentions: { parse: firing ? ['everyone'] : [] },
+		...(ping ? { content: '@everyone' } : {}),
+		allowed_mentions: { parse: ping ? ['everyone'] : [] },
 		embeds: [
 			{
-				title: `${style.emoji} ${firing ? 'Firing' : 'Resolved'}: ${name}`.slice(0, 256),
+				title: `${style.emoji} ${firing ? 'Firing' : 'Resolved'}: ${name}${envSuffix(payload)}`.slice(0, 256),
 				color: style.color,
 				description: details.length > MAX_DETAILS ? `${details.slice(0, MAX_DETAILS - 1)}…` : details || undefined,
 				timestamp: new Date().toISOString(),
@@ -78,13 +101,18 @@ export const createAlertmanagerMessage = (payload: AlertmanagerPayload, project:
 	};
 };
 
+// Constant-time comparison of two secrets (both hashed first, so their lengths do not leak).
+export const secretsMatch = async (given: string, expected: string): Promise<boolean> => {
+	const encoder = new TextEncoder();
+	const [a, b] = await Promise.all(
+		[given, expected].map(async (v) => new Uint8Array(await crypto.subtle.digest('SHA-256', encoder.encode(v)))),
+	);
+	return crypto.subtle.timingSafeEqual(a, b);
+};
+
 // Constant-time check of `Authorization: Bearer <secret>`.
 export const verifyBearer = async (secret: string, header: string | null): Promise<boolean> => {
 	const match = /^Bearer (.+)$/.exec(header ?? '');
 	if (!match) return false;
-	const encoder = new TextEncoder();
-	const [given, expected] = await Promise.all(
-		[match[1], secret].map(async (v) => new Uint8Array(await crypto.subtle.digest('SHA-256', encoder.encode(v)))),
-	);
-	return crypto.subtle.timingSafeEqual(given, expected);
+	return secretsMatch(match[1], secret);
 };

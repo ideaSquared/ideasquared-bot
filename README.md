@@ -24,7 +24,9 @@ Events → channels (see `src/config.ts`):
 
 Deployments: subscribe the webhook to **Deployment statuses** if the repo deploys via a GitHub Actions job with an `environment`, or **Check runs** if it deploys via Cloudflare Workers Builds.
 
-Failures and misconfiguration are reported to `#bot-logs`.
+Failures and misconfiguration are reported to `#bot-logs`. The same report is posted at most once every 10 minutes
+(the `LogThrottle` Durable Object, `LOG_THROTTLE` binding); the next one says how many were held back. A send that
+Discord rate-limits is retried for up to 8 seconds.
 
 ## Deploy reports from shipper
 
@@ -86,11 +88,46 @@ alert to `<project>-github` (private) with an `@everyone` mention, as an embed t
 Alertmanager cannot sign a body, so it posts its standard webhook JSON to `POST /alert/alertmanager/<project>` with
 `Authorization: Bearer <ALERT_SECRET>` (`http_config.authorization` with a `credentials_file` in `webhook_configs`).
 
-- Firing: posted like any alert, with `@everyone`; 🚨 when the group's `severity` label is `critical`, ⚠️ otherwise.
-  The title is `Firing: <alertname>`; each alert's `summary`, `description` and `runbook` annotations make the
-  description.
+- Firing: 🚨 with an `@everyone` mention when the group's `severity` label is `critical`; ⚠️ with no ping otherwise.
+  The title is `Firing: <alertname>`, followed by `(<env>)` when the group has an `env` label (for example
+  `staging`); each alert's `summary`, `description` and `runbook` annotations make the description. A `runbook`
+  that is a path such as `docs/runbooks/x.md` becomes a link into the project's repository (`repo` in
+  `src/config.ts`, `main` branch).
 - Resolved: posted as ✅ `Resolved: <alertname>` with no ping.
 - Responses match `/alert`, with `401` for a missing or wrong token.
+
+### GlitchTip alerts
+
+Products that report errors to a self-hosted GlitchTip (Adopt Don't Shop does) post GlitchTip's alerts to
+`POST /alert/glitchtip/<project>?secret=<GLITCHTIP_WEBHOOK_SECRET_<PROJECT>>`. The bot reads GlitchTip's **Generic
+webhook** body (`text`, `attachments[]` with `title`, `title_link`, `color`, `fields`, as sent by GlitchTip 7's
+`apps/alerts/webhooks.py`) and posts one embed per issue (at most 10) to `<project>-github`, **without** a ping: a new
+error is not a page.
+
+- The title keeps only the error type before the first `:` (`TypeError: ... alex@example.com` becomes `🐞 TypeError`;
+  a title that does not start with an identifier becomes `🐞 Error`). The message, the culprit and the tags other than
+  the GlitchTip project are dropped, because they can carry personal data.
+- The embed links to the issue in GlitchTip (`title_link`, a staff URL) and shows the GlitchTip project name.
+- GlitchTip cannot send headers, so the per-project secret is in the URL's query string, compared in constant time. The
+  bot never logs it, but Cloudflare's invocation logs record request URLs, so the secret is scoped to GlitchTip and to
+  one project: it can only post a ping-free GlitchTip embed to that project's channel. Rotate it if it leaks.
+- Responses: `200 {"ok": true}`; `401` missing or wrong secret; `400` invalid body or unknown project; `503`
+  `GLITCHTIP_WEBHOOK_SECRET_<PROJECT>` is not configured; `502` Discord failed (reported to `#bot-logs` by status).
+
+Operator steps (Adopt Don't Shop, project key `ads`):
+
+1. Generate a secret and set it on the Worker: `openssl rand -hex 32`, then
+   `pnpm exec wrangler secret put GLITCHTIP_WEBHOOK_SECRET_ADS` and paste it.
+2. In GlitchTip, open the project, then **Settings → Alerts → Create alert**. Choose the trigger (for example a new
+   issue: 1 event in 1 minute).
+3. Add a recipient of type **Generic webhook** (not Discord: that would post straight to a Discord webhook and bypass
+   the bot) with the URL
+   `https://ideasquared-bot.idea-squared.workers.dev/alert/glitchtip/ads?secret=<the secret>`. Use **Send test
+   notification** to check it: a `🐞` embed appears in `ads-github`.
+4. Repeat steps 2-3 for each GlitchTip project of the product; they share the product's secret.
+
+GlitchTip runs on the product's Docker network and needs outbound HTTPS to the Worker (it has it). Keep
+`GLITCHTIP_ALLOW_PRIVATE_IPS` off: the Worker is a public address.
 
 ## Configuration
 
@@ -99,6 +136,7 @@ Secrets (`wrangler secret put <NAME>`):
 - `DISCORD_BOT_TOKEN` – shared bot token
 - `SHIP_NOTIFY_SECRET` – shared secret for shipper's deploy reports (`POST /ship`)
 - `ALERT_SECRET` – shared secret for product alerts (`POST /alert`)
+- `GLITCHTIP_WEBHOOK_SECRET_<PROJECT>` – per-project secret for GlitchTip alerts (`POST /alert/glitchtip/<project>`), set for `ADS`
 - `GITHUB_WEBHOOK_SECRET_<PROJECT>` – per-project GitHub webhook secret (`ADS`, `PAIRFLIX`, `CREATRGRID`, `GAMINGINIT`, `IDEASQUARED`); set the same value in that repo's webhook settings. Requests without a valid `X-Hub-Signature-256` are rejected.
 
 Channel IDs (not secret; `wrangler.jsonc` `vars` or secrets):
@@ -130,7 +168,7 @@ A cron trigger (every 30 minutes) watches `ideasquared.com` (`WATCHED_DOMAIN` in
 
 - RDAP (Verisign): registration status, registrar, registration/expiry dates, nameservers. A 404 means the domain is unregistered → "Available for registration / Register immediately".
 - `redemption period` / `pending delete` statuses are flagged as urgent (the domain is about to drop).
-- Afternic listing (GoDaddy aftermarket): for-sale flag, buy-now price, minimum bid, seller. Best effort: if the page can't be fetched, `#bot-logs` is warned once and the last known listing is kept.
+- Afternic listing (GoDaddy aftermarket): for-sale flag, buy-now price, minimum bid, seller. Fetched every 6 hours, not every run. Best effort: if the page can't be fetched twice in a row (12 hours), `#bot-logs` is warned once and the last known listing is kept.
 
 The first run posts a baseline alert. The latest snapshot and a change history (last 500 entries) are kept in the `DOMAIN_WATCH` KV namespace under the `snapshot` and `history` keys:
 
