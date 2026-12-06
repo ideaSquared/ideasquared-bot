@@ -9,9 +9,13 @@ const env = {
 	GITHUB_WEBHOOK_SECRET_PAIRFLIX: 'pf-secret',
 	DISCORD_CHANNEL_ADS_GITHUB: 'ads-github-id',
 	DISCORD_CHANNEL_ADS_RELEASES: 'ads-releases-id',
-	DISCORD_CHANNEL_ADS_PUBLIC: 'ads-public-id',
+	DISCORD_CHANNEL_ADS_DEPLOYMENTS: 'ads-deployments-id',
+	DISCORD_CHANNEL_ADS_ALERTS: 'ads-alerts-id',
 	DISCORD_CHANNEL_PAIRFLIX_GITHUB: 'pf-github-id',
 	DISCORD_CHANNEL_BOT_LOGS: 'logs-id',
+	DISCORD_CHANNEL_ALL_RELEASES: 'all-releases-id',
+	DISCORD_CHANNEL_ALL_DEPLOYMENTS: 'all-deployments-id',
+	DISCORD_CHANNEL_ALL_ALERTS: 'all-alerts-id',
 };
 
 const sign = async (secret: string, body: string) => {
@@ -37,10 +41,16 @@ const pr = { ...base, action: 'opened', pull_request: { number: 1, title: 'T', h
 const release = { ...base, action: 'published', release: { tag_name: 'v1', html_url: 'u' } };
 
 let fetchMock: ReturnType<typeof vi.fn>;
-const postedChannels = () => fetchMock.mock.calls.map(([url]) => String(url).split('/channels/')[1].split('/')[0]);
+// Messages only: a channel missing from env is looked up in the venture's server first.
+const postedChannels = () =>
+	fetchMock.mock.calls
+		.map(([url]) => String(url))
+		.filter((url) => url.endsWith('/messages') && !url.includes('/channels/all-'))
+		.map((url) => url.split('/channels/')[1].split('/')[0]);
 
 beforeEach(() => {
-	fetchMock = vi.fn(async () => new Response('{}', { status: 200 }));
+	// A venture server with no channels; every other Discord call succeeds.
+	fetchMock = vi.fn(async (url: string) => new Response(url.includes('/guilds/') ? '[]' : '{}', { status: 200 }));
 	globalThis.fetch = fetchMock as unknown as typeof fetch;
 });
 
@@ -208,9 +218,9 @@ describe('ideaSquared bot', () => {
 		});
 		const embed = () => JSON.parse((fetchMock.mock.calls[0][1] as RequestInit).body as string).embeds[0];
 
-		it('posts finished deployment_status to the github channel, green on success', async () => {
+		it('posts finished deployment_status to the deployments channel, green on success', async () => {
 			expect((await send('/ads', 'deployment_status', deploy('success'))).status).toBe(200);
-			expect(postedChannels()).toEqual(['ads-github-id']);
+			expect(postedChannels()).toEqual(['ads-deployments-id']);
 			expect(embed().color).toBe(0x2eb67d);
 		});
 
@@ -224,9 +234,9 @@ describe('ideaSquared bot', () => {
 			expect(fetchMock).not.toHaveBeenCalled();
 		});
 
-		it('posts completed Cloudflare Workers Builds check runs', async () => {
+		it('posts completed Cloudflare Workers Builds check runs to the deployments channel', async () => {
 			await send('/ads', 'check_run', build('completed', 'cloudflare-workers-and-pages', 'failure'));
-			expect(postedChannels()).toEqual(['ads-github-id']);
+			expect(postedChannels()).toEqual(['ads-deployments-id']);
 			expect(embed().color).toBe(0xe01e5a);
 		});
 

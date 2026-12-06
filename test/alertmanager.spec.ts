@@ -6,8 +6,11 @@ const SECRET = 'alert-secret';
 const env = {
 	DISCORD_BOT_TOKEN: 'bot-token',
 	ALERT_SECRET: SECRET,
-	DISCORD_CHANNEL_ADS_GITHUB: 'ads-github-id',
+	DISCORD_CHANNEL_ADS_ALERTS: 'ads-alerts-id',
 	DISCORD_CHANNEL_BOT_LOGS: 'logs-id',
+	DISCORD_CHANNEL_ALL_RELEASES: 'all-releases-id',
+	DISCORD_CHANNEL_ALL_DEPLOYMENTS: 'all-deployments-id',
+	DISCORD_CHANNEL_ALL_ALERTS: 'all-alerts-id',
 };
 
 const firing = {
@@ -46,10 +49,13 @@ type Message = {
 
 let fetchMock: ReturnType<typeof vi.fn>;
 const posted = (): { channel: string; message: Message }[] =>
-	fetchMock.mock.calls.map(([url, init]) => ({
-		channel: String(url).split('/channels/')[1].split('/')[0],
-		message: JSON.parse(String((init as RequestInit).body)),
-	}));
+	fetchMock.mock.calls
+		// Copies to the #all-* overview channels are checked in channels.spec.ts
+		.filter(([url]) => !String(url).includes('/channels/all-'))
+		.map(([url, init]) => ({
+			channel: String(url).split('/channels/')[1].split('/')[0],
+			message: JSON.parse(String((init as RequestInit).body)),
+		}));
 
 beforeEach(() => {
 	fetchMock = vi.fn(async () => new Response('{}', { status: 200 }));
@@ -57,11 +63,11 @@ beforeEach(() => {
 });
 
 describe('POST /alert/alertmanager/:project', () => {
-	it('posts a critical firing alert to the project github channel with @everyone', async () => {
+	it('posts a critical firing alert to the project alerts channel with @everyone', async () => {
 		const res = await send(firing);
 		expect(res.status).toBe(200);
 		const [{ channel, message }] = posted();
-		expect(channel).toBe('ads-github-id');
+		expect(channel).toBe('ads-alerts-id');
 		expect(message.content).toBe('@everyone');
 		expect(message.allowed_mentions).toEqual({ parse: ['everyone'] });
 		expect(message.embeds[0].title).toBe('🚨 Firing: ServiceDown');
@@ -107,7 +113,7 @@ describe('POST /alert/alertmanager/:project', () => {
 	it('posts a warning firing alert without pinging anyone', async () => {
 		await send({ ...firing, commonLabels: { alertname: 'HighGrpcErrorRate', severity: 'warning' } });
 		const [{ channel, message }] = posted();
-		expect(channel).toBe('ads-github-id');
+		expect(channel).toBe('ads-alerts-id');
 		expect(message.content).toBeUndefined();
 		expect(message.allowed_mentions).toEqual({ parse: [] });
 		expect(message.embeds[0].title).toBe('⚠️ Firing: HighGrpcErrorRate');

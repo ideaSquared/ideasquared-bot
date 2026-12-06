@@ -6,8 +6,11 @@ const SECRET = 'alert-secret';
 const env = {
 	DISCORD_BOT_TOKEN: 'bot-token',
 	ALERT_SECRET: SECRET,
-	DISCORD_CHANNEL_CREATRGRID_GITHUB: 'cg-github-id',
+	DISCORD_CHANNEL_CREATRGRID_ALERTS: 'cg-alerts-id',
 	DISCORD_CHANNEL_BOT_LOGS: 'logs-id',
+	DISCORD_CHANNEL_ALL_RELEASES: 'all-releases-id',
+	DISCORD_CHANNEL_ALL_DEPLOYMENTS: 'all-deployments-id',
+	DISCORD_CHANNEL_ALL_ALERTS: 'all-alerts-id',
 };
 
 const alert = {
@@ -40,10 +43,13 @@ type Message = {
 
 let fetchMock: ReturnType<typeof vi.fn>;
 const posted = (): { channel: string; message: Message }[] =>
-	fetchMock.mock.calls.map(([url, init]) => ({
-		channel: String(url).split('/channels/')[1].split('/')[0],
-		message: JSON.parse(String((init as RequestInit).body)),
-	}));
+	fetchMock.mock.calls
+		// Copies to the #all-* overview channels are checked in channels.spec.ts
+		.filter(([url]) => !String(url).includes('/channels/all-'))
+		.map(([url, init]) => ({
+			channel: String(url).split('/channels/')[1].split('/')[0],
+			message: JSON.parse(String((init as RequestInit).body)),
+		}));
 
 beforeEach(() => {
 	fetchMock = vi.fn(async () => new Response('{}', { status: 200 }));
@@ -51,17 +57,26 @@ beforeEach(() => {
 });
 
 describe('POST /alert', () => {
-	it('pings @everyone in the project github channel with a critical embed', async () => {
+	it('pings @everyone in the project alerts channel with a critical embed', async () => {
 		const res = await send(alert);
 		expect(res.status).toBe(200);
 		expect(await res.json()).toEqual({ ok: true });
 		const [{ channel, message }] = posted();
-		expect(channel).toBe('cg-github-id');
+		expect(channel).toBe('cg-alerts-id');
 		expect(message.content).toBe('@everyone');
 		expect(message.allowed_mentions).toEqual({ parse: ['everyone'] });
 		expect(message.embeds[0].title).toBe('🚨 Sync queue is failing');
 		expect(message.embeds[0].color).toBe(0xe01e5a);
 		expect(message.embeds[0].description).toBe(alert.details);
+		expect(message.embeds[0].footer.text).toBe('creatrgrid-api · CreatrGrid');
+	});
+
+	it('copies the alert to #all-alerts in the ideaSquared server without a second @everyone', async () => {
+		expect((await send(alert)).status).toBe(200);
+		const copy = fetchMock.mock.calls.find(([url]) => String(url).includes('/channels/all-alerts-id/'));
+		const message = JSON.parse(String((copy?.[1] as RequestInit).body)) as Message;
+		expect(message.content).toBeUndefined();
+		expect(message.allowed_mentions).toEqual({ parse: [] });
 		expect(message.embeds[0].footer.text).toBe('creatrgrid-api · CreatrGrid');
 	});
 
@@ -123,7 +138,7 @@ describe('POST /alert', () => {
 
 	it('answers 502 and reports to #bot-logs when Discord fails', async () => {
 		fetchMock.mockImplementation(async (url: string) =>
-			String(url).includes('/channels/cg-github-id/') ? new Response('boom', { status: 500 }) : new Response('{}', { status: 200 }),
+			String(url).includes('/channels/cg-alerts-id/') ? new Response('boom', { status: 500 }) : new Response('{}', { status: 200 }),
 		);
 		const res = await send(alert);
 		expect(res.status).toBe(502);
@@ -134,7 +149,7 @@ describe('POST /alert', () => {
 	it("keeps Discord's response body out of the console log and #bot-logs, giving only the status", async () => {
 		const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
 		fetchMock.mockImplementation(async (url: string) =>
-			String(url).includes('/channels/cg-github-id/') ? new Response('secret-body', { status: 500 }) : new Response('{}', { status: 200 }),
+			String(url).includes('/channels/cg-alerts-id/') ? new Response('secret-body', { status: 500 }) : new Response('{}', { status: 200 }),
 		);
 		await send(alert);
 		const lines = spy.mock.calls.map(([line]) => JSON.parse(String(line)));

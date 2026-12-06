@@ -1,4 +1,15 @@
-import { ChannelKind, Env, Project, VENTURES, channelEnvVar, channelName } from './config';
+import {
+	ChannelKind,
+	Env,
+	OVERVIEW_VENTURE,
+	OverviewKind,
+	Project,
+	VENTURES,
+	channelEnvVar,
+	channelName,
+	overviewChannelName,
+	overviewEnvVar,
+} from './config';
 import { DISCORD_API, DiscordError, USER_AGENT } from './discord';
 
 // A venture's channels are found by name in its Discord server, so a new project needs no channel IDs.
@@ -9,12 +20,17 @@ const CACHE_TTL_SECONDS = 3600;
 const GUILD_TEXT = 0;
 const GUILD_CATEGORY = 4;
 
-// The category a missing channel is created in. Its permissions are copied, so `github` stays private
-// (the template's private Dev category) and `releases` is public (the template's Info category).
-export const CHANNEL_CATEGORY: Partial<Record<ChannelKind, string>> = {
+// The category a missing channel is created in. Its permissions are copied, so the private kinds go in the
+// template's private Dev category and `releases` in the public Info category.
+export const CHANNEL_CATEGORY: Record<ChannelKind, string> = {
 	github: 'Dev',
 	releases: 'Info',
+	deployments: 'Dev',
+	alerts: 'Dev',
 };
+
+// The overview channels are internal, so they go in the ideaSquared server's private Dev category.
+const OVERVIEW_CATEGORY = 'Dev';
 
 type KVBindings = { BOT_STATE?: KVNamespace };
 
@@ -52,11 +68,24 @@ export const channelHint = (project: Project, kind: ChannelKind): string =>
 export const findChannel = async (env: Env, project: Project, kind: ChannelKind, create = false): Promise<string | undefined> => {
 	const configured = env[channelEnvVar(project, kind)];
 	if (configured) return configured;
-	const token = env.DISCORD_BOT_TOKEN;
-	if (!project.venture || !token) return undefined;
+	if (!project.venture) return undefined;
+	return findGuildChannel(env, VENTURES[project.venture].guildId, channelName(project, kind), CHANNEL_CATEGORY[kind], create);
+};
 
-	const { guildId } = VENTURES[project.venture];
-	const name = channelName(project, kind);
+/** The ideaSquared server's #all-<kind> channel, which gets a copy of every project's posts of that kind. */
+export const findOverviewChannel = async (env: Env, kind: OverviewKind, create = false): Promise<string | undefined> =>
+	env[overviewEnvVar(kind)] ??
+	findGuildChannel(env, VENTURES[OVERVIEW_VENTURE].guildId, overviewChannelName(kind), OVERVIEW_CATEGORY, create);
+
+const findGuildChannel = async (
+	env: Env,
+	guildId: string,
+	name: string,
+	categoryName: string,
+	create: boolean,
+): Promise<string | undefined> => {
+	const token = env.DISCORD_BOT_TOKEN;
+	if (!token) return undefined;
 	const kv = (env as unknown as KVBindings).BOT_STATE;
 	const cached = await kv?.get(cacheKey(guildId, name));
 	if (cached) return cached;
@@ -64,8 +93,7 @@ export const findChannel = async (env: Env, project: Project, kind: ChannelKind,
 	const channels = await discord<GuildChannel[]>(token, `/guilds/${guildId}/channels`);
 	let channel = channels.find((c) => c.type === GUILD_TEXT && c.name === name);
 	if (!channel && create) {
-		const categoryName = CHANNEL_CATEGORY[kind]?.toLowerCase();
-		const category = channels.find((c) => c.type === GUILD_CATEGORY && c.name.toLowerCase() === categoryName);
+		const category = channels.find((c) => c.type === GUILD_CATEGORY && c.name.toLowerCase() === categoryName.toLowerCase());
 		// Without its category the channel's permissions are unknown (a private channel could come out public).
 		if (!category) return undefined;
 		channel = await discord<GuildChannel>(token, `/guilds/${guildId}/channels`, 'POST', {

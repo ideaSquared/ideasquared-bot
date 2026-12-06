@@ -1,8 +1,8 @@
 // Project + channel routing. Adding a project = one entry in PROJECTS plus its webhook secret.
 //
-// A project in a venture (its own Discord server, see VENTURES) finds its channels by name: #<key>-github and
-// #<key>-releases, e.g. #muck-in-github. The GitHub ping creates them if they are missing (see channels.ts).
-// Projects without a venture use channel ID env vars.
+// Each project belongs to a venture (a Discord server, see VENTURES) and finds its channels there by name:
+// #<key>-github, -releases, -deployments and -alerts, e.g. #muck-in-github. The GitHub ping creates any that are
+// missing (see channels.ts).
 //
 // Env vars (naming is the same for every project):
 //   DISCORD_BOT_TOKEN                      secret, shared (the bot's identity)
@@ -12,7 +12,23 @@
 //
 // GitHub webhook URL per project: https://<worker>/<path>   e.g. /ads
 
-export type ChannelKind = 'public' | 'releases' | 'development' | 'github' | 'internal';
+// github: PRs, issues and pings (private) · releases: published releases (public)
+// deployments: deploy reports and results (private) · alerts: operational alerts (private)
+export type ChannelKind = 'github' | 'releases' | 'deployments' | 'alerts';
+
+// Until a project's deployments or alerts channel exists, what would go there is posted to its github channel.
+// The parent company's server gets a copy of every project's releases, deploys and alerts, in #all-<kind>.
+export const OVERVIEW_VENTURE = 'ideasquared';
+export type OverviewKind = 'releases' | 'deployments' | 'alerts';
+export const OVERVIEW_KINDS: OverviewKind[] = ['releases', 'deployments', 'alerts'];
+export const overviewChannelName = (kind: OverviewKind): string => `all-${kind}`;
+// Optional: pins an overview channel by ID instead of finding it by name
+export const overviewEnvVar = (kind: OverviewKind): string => `DISCORD_CHANNEL_ALL_${kind.toUpperCase()}`;
+
+export const CHANNEL_FALLBACK: Partial<Record<ChannelKind, ChannelKind>> = {
+	deployments: 'github',
+	alerts: 'github',
+};
 
 export interface Project {
 	/** Env var key segment, e.g. "ADS" */
@@ -32,18 +48,19 @@ export interface Venture {
 	guildId: string;
 }
 
-// One Discord server per venture. The ideaSquared server (no entry here) keeps the shared channels:
-// #bot-logs, #ship-status, #github-status, domain alerts, and the older projects' channels.
+// One Discord server per venture. The ideaSquared server also keeps the shared channels, configured by ID:
+// #bot-logs, #ship-status, #github-status and domain alerts.
 export const VENTURES: Record<string, Venture> = {
+	ideasquared: { name: 'ideaSquared', guildId: '1066068524109414473' },
 	wellyboot: { name: 'Wellyboot Games', guildId: '1579228949731479734' },
 };
 
 export const PROJECTS: Record<string, Project> = {
-	ads: { key: 'ADS', name: 'AdoptDontShop', repo: 'ideaSquared/adopt-dont-shop' },
-	pairflix: { key: 'PAIRFLIX', name: 'Pairflix' },
-	creatrgrid: { key: 'CREATRGRID', name: 'CreatrGrid' },
-	gaminginit: { key: 'GAMINGINIT', name: 'GamingInit' },
-	ideasquared: { key: 'IDEASQUARED', name: 'ideaSquared' },
+	ads: { key: 'ADS', name: 'AdoptDontShop', repo: 'ideaSquared/adopt-dont-shop', venture: 'ideasquared' },
+	pairflix: { key: 'PAIRFLIX', name: 'Pairflix', venture: 'ideasquared' },
+	creatrgrid: { key: 'CREATRGRID', name: 'CreatrGrid', venture: 'ideasquared' },
+	gaminginit: { key: 'GAMINGINIT', name: 'GamingInit', venture: 'ideasquared' },
+	ideasquared: { key: 'IDEASQUARED', name: 'ideaSquared', venture: 'ideasquared' },
 	'muck-in': { key: 'MUCK_IN', name: 'Muck In', venture: 'wellyboot' },
 };
 
@@ -59,8 +76,15 @@ export const EVENT_ROUTES: Record<GitHubEventType, ChannelKind[]> = {
 	star: ['github'],
 	fork: ['github'],
 	release: ['releases', 'github'],
-	deployment_status: ['github'],
-	check_run: ['github'],
+	deployment_status: ['deployments'],
+	check_run: ['deployments'],
+};
+
+// GitHub events also copied to an overview channel (see OVERVIEW_VENTURE)
+export const OVERVIEW_ROUTES: Partial<Record<GitHubEventType, OverviewKind>> = {
+	release: 'releases',
+	deployment_status: 'deployments',
+	check_run: 'deployments',
 };
 
 // Configure which events you want to receive notifications for

@@ -1,4 +1,5 @@
 import {
+	CHANNEL_FALLBACK,
 	CLOUDFLARE_BUILDS_APP_SLUG,
 	ChannelKind,
 	DOMAIN_CRON,
@@ -7,8 +8,12 @@ import {
 	EVENT_ROUTES,
 	Env,
 	GitHubEventType,
+	OVERVIEW_KINDS,
+	OVERVIEW_ROUTES,
+	OverviewKind,
 	PROJECTS,
 	Project,
+	overviewChannelName,
 	secretEnvVar,
 } from './config';
 import {
@@ -24,7 +29,7 @@ import {
 } from './alert';
 import { GLITCHTIP_SECRET_PARAM, GlitchTipSchema, createGlitchTipMessage, glitchtipSecretEnvVar } from './glitchtip';
 import { updateBoard } from './board';
-import { channelHint, findChannel } from './channels';
+import { channelHint, findChannel, findOverviewChannel } from './channels';
 import { DiscordError, logToBotLogs, postToChannel } from './discord';
 import { DomainBindings, checkDomain } from './domain';
 import { verifySignature } from './github';
@@ -252,20 +257,22 @@ const handleShip = async (request: Request, env: Env): Promise<Response> => {
 		await logToBotLogs(env, 'ship-unknown-project', `Ship report for unknown project '${report.project}' (${report.repository})`);
 		return new Response('Unknown project', { status: 404 });
 	}
-	const channelId = await channelFor(env, project, 'github');
+	const channelId = await channelFor(env, project, 'deployments');
 	if (!channelId) {
-		const msg = `No channel configured for ${project.name} ship report (expected ${channelHint(project, 'github')})`;
+		const msg = `No channel configured for ${project.name} ship report (expected ${channelHint(project, 'deployments')})`;
 		await logToBotLogs(env, 'ship-no-channel', msg);
 		return new Response(`Error: ${msg}`, { status: 500 });
 	}
 
+	const message = createShipEmbed(report, project);
 	try {
-		await postToChannel(token, channelId, createShipEmbed(report, project));
+		await postToChannel(token, channelId, message);
 	} catch (error) {
 		const msg = error instanceof Error ? error.message : String(error);
 		await logToBotLogs(env, 'ship-delivery-failed', `${project.name} ship report delivery failed: ${msg}`, error);
 		return new Response('Error sending message to Discord', { status: 502 });
 	}
+	await postToOverview(env, token, 'deployments', message);
 	// The board is a convenience: a failure is logged, never returned to shipper.
 	try {
 		await updateBoard(env, token, report);
@@ -304,21 +311,23 @@ const handleAlert = async (request: Request, env: Env): Promise<Response> => {
 	const projectKey = alert.project.toLowerCase();
 	if (!Object.prototype.hasOwnProperty.call(PROJECTS, projectKey)) return new Response('Unknown project', { status: 400 });
 	const project = PROJECTS[projectKey];
-	const channelId = await channelFor(env, project, 'github');
+	const channelId = await channelFor(env, project, 'alerts');
 	if (!channelId) {
-		const msg = `No channel configured for ${project.name} alert (expected ${channelHint(project, 'github')})`;
+		const msg = `No channel configured for ${project.name} alert (expected ${channelHint(project, 'alerts')})`;
 		await logToBotLogs(env, 'alert-no-channel', msg);
 		return new Response(`Error: ${msg}`, { status: 500 });
 	}
 
+	const message = createAlertMessage(alert, project);
 	try {
-		await postToChannel(token, channelId, createAlertMessage(alert, project));
+		await postToChannel(token, channelId, message);
 	} catch (error) {
 		// Status only: Discord's response body can echo the alert, so it goes neither to the console nor to #bot-logs.
 		const reason = error instanceof DiscordError ? `HTTP ${error.status}` : 'request failed';
 		await logToBotLogs(env, 'alert-delivery-failed', `${project.name} alert delivery failed: ${reason}`);
 		return new Response('Error sending message to Discord', { status: 502 });
 	}
+	await postToOverview(env, token, 'alerts', message);
 	log.info('alert posted', { project: projectKey, severity: alert.severity });
 	return Response.json({ ok: true });
 };
@@ -343,21 +352,23 @@ const handleAlertmanager = async (request: Request, env: Env, projectKey: string
 	const payload = result.data;
 
 	const project = PROJECTS[projectKey];
-	const channelId = await channelFor(env, project, 'github');
+	const channelId = await channelFor(env, project, 'alerts');
 	if (!channelId) {
-		const msg = `No channel configured for ${project.name} alert (expected ${channelHint(project, 'github')})`;
+		const msg = `No channel configured for ${project.name} alert (expected ${channelHint(project, 'alerts')})`;
 		await logToBotLogs(env, 'alert-no-channel', msg);
 		return new Response(`Error: ${msg}`, { status: 500 });
 	}
 
+	const message = createAlertmanagerMessage(payload, project);
 	try {
-		await postToChannel(token, channelId, createAlertmanagerMessage(payload, project));
+		await postToChannel(token, channelId, message);
 	} catch (error) {
 		// Status only: Discord's response body can echo the alert, so it goes neither to the console nor to #bot-logs.
 		const reason = error instanceof DiscordError ? `HTTP ${error.status}` : 'request failed';
 		await logToBotLogs(env, 'alert-delivery-failed', `${project.name} alert delivery failed: ${reason}`);
 		return new Response('Error sending message to Discord', { status: 502 });
 	}
+	await postToOverview(env, token, 'alerts', message);
 	log.info('alertmanager alert posted', { project: projectKey, severity: severityOf(payload), status: payload.status });
 	return Response.json({ ok: true });
 };
@@ -384,21 +395,23 @@ const handleGlitchTip = async (request: Request, env: Env, projectKey: string): 
 	const result = GlitchTipSchema.safeParse(parsed);
 	if (!result.success) return new Response('Invalid GlitchTip payload', { status: 400 });
 
-	const channelId = await channelFor(env, project, 'github');
+	const channelId = await channelFor(env, project, 'alerts');
 	if (!channelId) {
-		const msg = `No channel configured for ${project.name} GlitchTip alert (expected ${channelHint(project, 'github')})`;
+		const msg = `No channel configured for ${project.name} GlitchTip alert (expected ${channelHint(project, 'alerts')})`;
 		await logToBotLogs(env, 'alert-no-channel', msg);
 		return new Response(`Error: ${msg}`, { status: 500 });
 	}
 
+	const message = createGlitchTipMessage(result.data, project);
 	try {
-		await postToChannel(token, channelId, createGlitchTipMessage(result.data, project));
+		await postToChannel(token, channelId, message);
 	} catch (error) {
 		// Status only: Discord's response body can echo the alert, so it goes neither to the console nor to #bot-logs.
 		const reason = error instanceof DiscordError ? `HTTP ${error.status}` : 'request failed';
 		await logToBotLogs(env, 'alert-delivery-failed', `${project.name} GlitchTip alert delivery failed: ${reason}`);
 		return new Response('Error sending message to Discord', { status: 502 });
 	}
+	await postToOverview(env, token, 'alerts', message);
 	log.info('glitchtip alert posted', { project: projectKey });
 	return Response.json({ ok: true });
 };
@@ -412,14 +425,45 @@ const isEventEnabled = (eventType: GitHubEventType | null): eventType is GitHubE
 };
 
 // A project's channel: its env var, or found by name in its venture's server. A Discord failure during the lookup
-// is reported to #bot-logs and treated as not found.
+// is reported to #bot-logs and treated as not found. A missing deployments or alerts channel falls back to the
+// github channel (see CHANNEL_FALLBACK) until the next ping creates it.
 const channelFor = async (env: Env, project: Project, kind: ChannelKind, create = false): Promise<string | undefined> => {
+	let id: string | undefined;
 	try {
-		return await findChannel(env, project, kind, create);
+		id = await findChannel(env, project, kind, create);
 	} catch (error) {
 		const reason = error instanceof DiscordError ? `HTTP ${error.status}` : 'request failed';
 		await logToBotLogs(env, 'channel-lookup-failed', `${project.name}: could not find ${channelHint(project, kind)}: ${reason}`, error);
-		return undefined;
+	}
+	const fallback = CHANNEL_FALLBACK[kind];
+	if (id || create || !fallback) return id;
+	await logToBotLogs(
+		env,
+		'channel-fallback',
+		`${project.name}: no ${channelHint(project, kind)}, posted to its ${fallback} channel instead. Redeliver the GitHub webhook's ping to create it.`,
+	);
+	return channelFor(env, project, fallback);
+};
+
+// Copies a post to the ideaSquared server's #all-<kind> overview channel, without pinging anyone (the project's own
+// channel already did). Best effort: a failure is reported to #bot-logs and never fails the request.
+const postToOverview = async (env: Env, token: string, kind: OverviewKind, body: Record<string, unknown>): Promise<void> => {
+	try {
+		const channelId = await findOverviewChannel(env, kind);
+		if (!channelId) {
+			await logToBotLogs(
+				env,
+				'overview-no-channel',
+				`No #${overviewChannelName(kind)} in the ideaSquared server. Redeliver any GitHub webhook's ping to create it.`,
+			);
+			return;
+		}
+		const { content: _ping, ...rest } = body;
+		await postToChannel(token, channelId, { ...rest, allowed_mentions: { parse: [] } });
+	} catch (error) {
+		// Status only: Discord's response body can echo what was posted.
+		const reason = error instanceof DiscordError ? `HTTP ${error.status}` : 'request failed';
+		await logToBotLogs(env, 'overview-delivery-failed', `#${overviewChannelName(kind)} post failed: ${reason}`);
 	}
 };
 
@@ -488,9 +532,17 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
 	try {
 		// GitHub sends a ping when a webhook is created; confirm it in the project's github channel
 		if (request.headers.get('X-GitHub-Event') === 'ping') {
-			// The ping is the one event that creates a venture project's missing channels.
+			// The ping is the one event that creates a project's missing channels.
 			const channelId = await channelFor(env, project, 'github', true);
-			await channelFor(env, project, 'releases', true);
+			for (const kind of ['releases', 'deployments', 'alerts'] as const) await channelFor(env, project, kind, true);
+			for (const kind of OVERVIEW_KINDS) {
+				try {
+					await findOverviewChannel(env, kind, true);
+				} catch (error) {
+					const reason = error instanceof DiscordError ? `HTTP ${error.status}` : 'request failed';
+					await logToBotLogs(env, 'overview-create-failed', `Could not create #${overviewChannelName(kind)}: ${reason}`, error);
+				}
+			}
 			if (!channelId) {
 				const msg = `No channel configured for ${project.name} ping (expected ${channelHint(project, 'github')})`;
 				await logToBotLogs(env, 'ping-no-channel', msg);
@@ -574,6 +626,8 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
 		if (failures.length === channels.length) {
 			return new Response('Error sending message to Discord', { status: 502 });
 		}
+		const overview = OVERVIEW_ROUTES[eventType];
+		if (overview) await postToOverview(env, token, overview, body);
 
 		return new Response('Webhook processed successfully!', { status: 200 });
 	} catch (error) {
