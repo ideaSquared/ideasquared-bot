@@ -8,6 +8,9 @@ const env = {
 	SHIP_NOTIFY_SECRET: SECRET,
 	DISCORD_CHANNEL_GAMINGINIT_DEPLOYMENTS: 'gi-deployments-id',
 	DISCORD_CHANNEL_BOT_LOGS: 'logs-id',
+	DISCORD_CHANNEL_ALL_RELEASES: 'all-releases-id',
+	DISCORD_CHANNEL_ALL_DEPLOYMENTS: 'all-deployments-id',
+	DISCORD_CHANNEL_ALL_ALERTS: 'all-alerts-id',
 };
 
 const report = {
@@ -64,10 +67,13 @@ type Embed = {
 
 let fetchMock: ReturnType<typeof vi.fn>;
 const posted = (): { channel: string; embed: Embed }[] =>
-	fetchMock.mock.calls.map(([url, init]) => ({
-		channel: String(url).split('/channels/')[1].split('/')[0],
-		embed: JSON.parse(String((init as RequestInit).body)).embeds?.[0],
-	}));
+	fetchMock.mock.calls
+		// Copies to the #all-* overview channels are checked in channels.spec.ts
+		.filter(([url]) => !String(url).includes('/channels/all-'))
+		.map(([url, init]) => ({
+			channel: String(url).split('/channels/')[1].split('/')[0],
+			embed: JSON.parse(String((init as RequestInit).body)).embeds?.[0],
+		}));
 
 beforeEach(() => {
 	fetchMock = vi.fn(async () => new Response('{}', { status: 200 }));

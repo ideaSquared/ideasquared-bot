@@ -3,6 +3,8 @@ import worker from '../src/index';
 
 const SECRET = 'wb-secret';
 const GUILD = '1579228949731479734';
+// The ideaSquared server, which holds the #all-* overview channels
+const PARENT = '1066068524109414473';
 
 const env = {
 	DISCORD_BOT_TOKEN: 'bot-token',
@@ -35,7 +37,10 @@ const privateOverwrites = [{ id: GUILD, type: 0, allow: '0', deny: '1024' }];
 const dev = { id: 'dev-cat', name: 'Dev', type: 4, permission_overwrites: privateOverwrites };
 const info = { id: 'info-cat', name: 'Info', type: 4, permission_overwrites: [] };
 
-let guildChannels: { id: string; name: string; type: number; permission_overwrites?: unknown[] }[];
+type Channel = { id: string; name: string; type: number; permission_overwrites?: unknown[] };
+let guildChannels: Channel[];
+let parentChannels: Channel[];
+const parentDev = { id: 'parent-dev', name: 'dev', type: 4, permission_overwrites: [{ id: PARENT, type: 0, allow: '0', deny: '1024' }] };
 let fetchMock: ReturnType<typeof vi.fn>;
 
 const calls = () =>
@@ -48,19 +53,24 @@ const postedTo = () =>
 	calls()
 		.filter((c) => c.url.endsWith('/messages'))
 		.map((c) => c.url.split('/channels/')[1].split('/')[0]);
-const created = () => calls().filter((c) => c.method === 'POST' && c.url.endsWith(`/guilds/${GUILD}/channels`));
+const createdIn = (guild: string) => calls().filter((c) => c.method === 'POST' && c.url.endsWith(`/guilds/${guild}/channels`));
+const created = () => createdIn(GUILD);
+const postBody = (channel: string) => calls().find((c) => c.url.includes(`/channels/${channel}/messages`))?.body;
 
 beforeEach(() => {
 	guildChannels = [dev, info];
+	parentChannels = [parentDev];
 	fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
-		if (url.endsWith(`/guilds/${GUILD}/channels`)) {
+		const guild = /\/guilds\/(\d+)\/channels$/.exec(url)?.[1];
+		if (guild) {
+			const channels = guild === GUILD ? guildChannels : parentChannels;
 			if (init?.method === 'POST') {
 				const req = JSON.parse(String(init.body)) as { name: string };
 				const channel = { id: `new-${req.name}`, name: req.name, type: 0 };
-				guildChannels.push(channel);
+				channels.push(channel);
 				return Response.json(channel);
 			}
-			return Response.json(guildChannels);
+			return Response.json(channels);
 		}
 		return new Response('{}', { status: 200 });
 	});
@@ -84,6 +94,11 @@ describe('venture channels', () => {
 			{ name: 'muck-in-alerts', type: 0, parent_id: 'dev-cat', permission_overwrites: privateOverwrites },
 		]);
 		expect(postedTo()).toEqual(['new-muck-in-github']);
+		expect(createdIn(PARENT).map((c) => [c.body.name, c.body.parent_id])).toEqual([
+			['all-releases', 'parent-dev'],
+			['all-deployments', 'parent-dev'],
+			['all-alerts', 'parent-dev'],
+		]);
 	});
 
 	it('does not create channels for other events, and reports the missing channel', async () => {
@@ -103,7 +118,7 @@ describe('venture channels', () => {
 		guildChannels.push({ id: 'mi-deployments', name: 'muck-in-deployments', type: 0 });
 		const deploy = { ...base, action: 'created', deployment: { sha: 'abcdef1' }, deployment_status: { state: 'success' } };
 		expect((await send('deployment_status', deploy)).status).toBe(200);
-		expect(postedTo()).toEqual(['mi-deployments']);
+		expect(postedTo()[0]).toBe('mi-deployments');
 	});
 
 	it('falls back to the github channel until the deployments channel exists, and says how to create it', async () => {
@@ -131,5 +146,43 @@ describe('venture channels', () => {
 		const reports = calls().filter((c) => c.url.includes('/channels/logs-id/'));
 		expect(reports.map((r) => r.body.content).join()).toContain('HTTP 403');
 		expect(reports.map((r) => r.body.content).join()).not.toContain('secret body');
+	});
+});
+
+describe('ideaSquared overview channels', () => {
+	const release = { ...base, action: 'published', release: { tag_name: 'v1', html_url: 'u' } };
+
+	it('copies a release to #all-releases in the ideaSquared server, naming the project, without pinging', async () => {
+		guildChannels.push({ id: 'mi-releases', name: 'muck-in-releases', type: 0 }, { id: 'mi-github', name: 'muck-in-github', type: 0 });
+		parentChannels.push({ id: 'all-rel', name: 'all-releases', type: 0 });
+		expect((await send('release', release)).status).toBe(200);
+		expect(postedTo().sort()).toEqual(['all-rel', 'mi-github', 'mi-releases']);
+		const copy = postBody('all-rel');
+		expect(copy.embeds[0].title).toContain('Muck In');
+		expect(copy.allowed_mentions).toEqual({ parse: [] });
+		expect(copy.content).toBeUndefined();
+	});
+
+	it('copies a deploy to #all-deployments', async () => {
+		guildChannels.push({ id: 'mi-deployments', name: 'muck-in-deployments', type: 0 });
+		parentChannels.push({ id: 'all-dep', name: 'all-deployments', type: 0 });
+		const deploy = { ...base, action: 'created', deployment: { sha: 'abcdef1' }, deployment_status: { state: 'failure' } };
+		expect((await send('deployment_status', deploy)).status).toBe(200);
+		expect(postedTo()).toEqual(['mi-deployments', 'all-dep']);
+	});
+
+	it('does not copy PRs', async () => {
+		guildChannels.push({ id: 'mi-github', name: 'muck-in-github', type: 0 });
+		expect((await send('pull_request', pr)).status).toBe(200);
+		expect(postedTo()).toEqual(['mi-github']);
+		expect(calls().some((c) => c.url.includes(`/guilds/${PARENT}/`))).toBe(false);
+	});
+
+	it('still answers 200 when the overview channel is missing, and says how to create it', async () => {
+		guildChannels.push({ id: 'mi-deployments', name: 'muck-in-deployments', type: 0 });
+		const deploy = { ...base, action: 'created', deployment: { sha: 'abcdef1' }, deployment_status: { state: 'success' } };
+		expect((await send('deployment_status', deploy)).status).toBe(200);
+		expect(postBody('logs-id').content).toContain('#all-deployments');
+		expect(createdIn(PARENT)).toHaveLength(0);
 	});
 });

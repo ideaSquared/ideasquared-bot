@@ -17,6 +17,14 @@
 export type ChannelKind = 'github' | 'releases' | 'deployments' | 'alerts';
 
 // Until a project's deployments or alerts channel exists, what would go there is posted to its github channel.
+// The parent company's server gets a copy of every project's releases, deploys and alerts, in #all-<kind>.
+export const OVERVIEW_VENTURE = 'ideasquared';
+export type OverviewKind = 'releases' | 'deployments' | 'alerts';
+export const OVERVIEW_KINDS: OverviewKind[] = ['releases', 'deployments', 'alerts'];
+export const overviewChannelName = (kind: OverviewKind): string => `all-${kind}`;
+// Optional: pins an overview channel by ID instead of finding it by name
+export const overviewEnvVar = (kind: OverviewKind): string => `DISCORD_CHANNEL_ALL_${kind.toUpperCase()}`;
+
 export const CHANNEL_FALLBACK: Partial<Record<ChannelKind, ChannelKind>> = {
 	deployments: 'github',
 	alerts: 'github',
@@ -70,6 +78,13 @@ export const EVENT_ROUTES: Record<GitHubEventType, ChannelKind[]> = {
 	release: ['releases', 'github'],
 	deployment_status: ['deployments'],
 	check_run: ['deployments'],
+};
+
+// GitHub events also copied to an overview channel (see OVERVIEW_VENTURE)
+export const OVERVIEW_ROUTES: Partial<Record<GitHubEventType, OverviewKind>> = {
+	release: 'releases',
+	deployment_status: 'deployments',
+	check_run: 'deployments',
 };
 
 // Configure which events you want to receive notifications for

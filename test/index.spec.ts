@@ -13,6 +13,9 @@ const env = {
 	DISCORD_CHANNEL_ADS_ALERTS: 'ads-alerts-id',
 	DISCORD_CHANNEL_PAIRFLIX_GITHUB: 'pf-github-id',
 	DISCORD_CHANNEL_BOT_LOGS: 'logs-id',
+	DISCORD_CHANNEL_ALL_RELEASES: 'all-releases-id',
+	DISCORD_CHANNEL_ALL_DEPLOYMENTS: 'all-deployments-id',
+	DISCORD_CHANNEL_ALL_ALERTS: 'all-alerts-id',
 };
 
 const sign = async (secret: string, body: string) => {
@@ -42,7 +45,7 @@ let fetchMock: ReturnType<typeof vi.fn>;
 const postedChannels = () =>
 	fetchMock.mock.calls
 		.map(([url]) => String(url))
-		.filter((url) => url.endsWith('/messages'))
+		.filter((url) => url.endsWith('/messages') && !url.includes('/channels/all-'))
 		.map((url) => url.split('/channels/')[1].split('/')[0]);
 
 beforeEach(() => {

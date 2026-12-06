@@ -121,7 +121,11 @@ const send = async (env: Record<string, unknown>, payload: ShipReport) => {
 	);
 };
 
-const calls = () => fetchMock.mock.calls.map(([url, init]) => ({ url: String(url), method: (init as RequestInit).method }));
+const calls = () =>
+	fetchMock.mock.calls
+		// Copies to the #all-* overview channels are checked in channels.spec.ts
+		.filter(([url]) => !String(url).includes('/channels/all-'))
+		.map(([url, init]) => ({ url: String(url), method: (init as RequestInit).method }));
 
 describe('POST /ship board', () => {
 	const baseEnv = {
@@ -130,6 +134,9 @@ describe('POST /ship board', () => {
 		DISCORD_CHANNEL_GAMINGINIT_DEPLOYMENTS: 'gi-deployments-id',
 		DISCORD_CHANNEL_SHIP_STATUS: 'board-id',
 		DISCORD_CHANNEL_BOT_LOGS: 'logs-id',
+		DISCORD_CHANNEL_ALL_RELEASES: 'all-releases-id',
+		DISCORD_CHANNEL_ALL_DEPLOYMENTS: 'all-deployments-id',
+		DISCORD_CHANNEL_ALL_ALERTS: 'all-alerts-id',
 	};
 
 	it('posts the board once, then edits the same message', async () => {

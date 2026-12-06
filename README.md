@@ -29,6 +29,21 @@ Events → channels (see `src/config.ts`):
 Until a project's `-deployments` or `-alerts` channel exists, what would go there is posted to `<project>-github`,
 and `#bot-logs` says to redeliver the webhook's ping to create it.
 
+## ideaSquared overview
+
+ideaSquared is the parent company, so its server gets a copy of the important posts from every project, in every
+venture, each naming its project:
+
+| Channel            | Gets                                                                                                      |
+| ------------------ | --------------------------------------------------------------------------------------------------------- |
+| `#all-releases`    | published releases                                                                                        |
+| `#all-deployments` | deploy results (shipper reports, deployment statuses, Workers Builds)                                     |
+| `#all-alerts`      | alerts (`/alert`, Alertmanager, GlitchTip), without `@everyone`: the project's own channel already pinged |
+
+PRs and issues are not copied. The channels are found by name in the ideaSquared server (or pinned with
+`DISCORD_CHANNEL_ALL_RELEASES`, `_DEPLOYMENTS`, `_ALERTS`), and any webhook's ping creates missing ones in its **Dev**
+category. A failed or missing copy is reported to `#bot-logs` and never fails the request.
+
 ## Ventures
 
 Each venture has its own Discord server: ideaSquared (AdoptDontShop, Pairflix, CreatrGrid, GamingInit, ideaSquared)

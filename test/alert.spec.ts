@@ -8,6 +8,9 @@ const env = {
 	ALERT_SECRET: SECRET,
 	DISCORD_CHANNEL_CREATRGRID_ALERTS: 'cg-alerts-id',
 	DISCORD_CHANNEL_BOT_LOGS: 'logs-id',
+	DISCORD_CHANNEL_ALL_RELEASES: 'all-releases-id',
+	DISCORD_CHANNEL_ALL_DEPLOYMENTS: 'all-deployments-id',
+	DISCORD_CHANNEL_ALL_ALERTS: 'all-alerts-id',
 };
 
 const alert = {
@@ -40,10 +43,13 @@ type Message = {
 
 let fetchMock: ReturnType<typeof vi.fn>;
 const posted = (): { channel: string; message: Message }[] =>
-	fetchMock.mock.calls.map(([url, init]) => ({
-		channel: String(url).split('/channels/')[1].split('/')[0],
-		message: JSON.parse(String((init as RequestInit).body)),
-	}));
+	fetchMock.mock.calls
+		// Copies to the #all-* overview channels are checked in channels.spec.ts
+		.filter(([url]) => !String(url).includes('/channels/all-'))
+		.map(([url, init]) => ({
+			channel: String(url).split('/channels/')[1].split('/')[0],
+			message: JSON.parse(String((init as RequestInit).body)),
+		}));
 
 beforeEach(() => {
 	fetchMock = vi.fn(async () => new Response('{}', { status: 200 }));
@@ -62,6 +68,15 @@ describe('POST /alert', () => {
 		expect(message.embeds[0].title).toBe('🚨 Sync queue is failing');
 		expect(message.embeds[0].color).toBe(0xe01e5a);
 		expect(message.embeds[0].description).toBe(alert.details);
+		expect(message.embeds[0].footer.text).toBe('creatrgrid-api · CreatrGrid');
+	});
+
+	it('copies the alert to #all-alerts in the ideaSquared server without a second @everyone', async () => {
+		expect((await send(alert)).status).toBe(200);
+		const copy = fetchMock.mock.calls.find(([url]) => String(url).includes('/channels/all-alerts-id/'));
+		const message = JSON.parse(String((copy?.[1] as RequestInit).body)) as Message;
+		expect(message.content).toBeUndefined();
+		expect(message.allowed_mentions).toEqual({ parse: [] });
 		expect(message.embeds[0].footer.text).toBe('creatrgrid-api · CreatrGrid');
 	});
 

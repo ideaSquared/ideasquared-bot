@@ -9,6 +9,9 @@ const env = {
 	GLITCHTIP_WEBHOOK_SECRET_ADS: SECRET,
 	DISCORD_CHANNEL_ADS_ALERTS: 'ads-alerts-id',
 	DISCORD_CHANNEL_BOT_LOGS: 'logs-id',
+	DISCORD_CHANNEL_ALL_RELEASES: 'all-releases-id',
+	DISCORD_CHANNEL_ALL_DEPLOYMENTS: 'all-deployments-id',
+	DISCORD_CHANNEL_ALL_ALERTS: 'all-alerts-id',
 };
 
 // What GlitchTip 7's generic webhook recipient sends for an issue alert (apps/alerts/webhooks.py).
@@ -47,10 +50,13 @@ type Message = {
 
 let fetchMock: ReturnType<typeof vi.fn>;
 const posted = (): { channel: string; message: Message }[] =>
-	fetchMock.mock.calls.map(([url, init]) => ({
-		channel: String(url).split('/channels/')[1].split('/')[0],
-		message: JSON.parse(String((init as RequestInit).body)),
-	}));
+	fetchMock.mock.calls
+		// Copies to the #all-* overview channels are checked in channels.spec.ts
+		.filter(([url]) => !String(url).includes('/channels/all-'))
+		.map(([url, init]) => ({
+			channel: String(url).split('/channels/')[1].split('/')[0],
+			message: JSON.parse(String((init as RequestInit).body)),
+		}));
 
 beforeEach(() => {
 	fetchMock = vi.fn(async () => new Response('{}', { status: 200 }));

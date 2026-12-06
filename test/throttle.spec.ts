@@ -8,6 +8,9 @@ const bindings = testEnv as unknown as ThrottleBindings;
 const env = {
 	DISCORD_BOT_TOKEN: 'bot-token',
 	DISCORD_CHANNEL_BOT_LOGS: 'logs-id',
+	DISCORD_CHANNEL_ALL_RELEASES: 'all-releases-id',
+	DISCORD_CHANNEL_ALL_DEPLOYMENTS: 'all-deployments-id',
+	DISCORD_CHANNEL_ALL_ALERTS: 'all-alerts-id',
 	LOG_THROTTLE: bindings.LOG_THROTTLE,
 } as unknown as Record<string, string>;
 
