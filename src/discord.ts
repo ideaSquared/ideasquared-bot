@@ -2,10 +2,10 @@ import { BOT_LOGS_ENV_VAR, Env } from './config';
 import { log } from './log';
 import { shouldPost } from './throttle';
 
-const DISCORD_API = 'https://discord.com/api/v10';
+export const DISCORD_API = 'https://discord.com/api/v10';
 
 // Discord requires a descriptive User-Agent for bot requests.
-const USER_AGENT = 'DiscordBot (https://github.com/ideaSquared/ideasquared-bot, 1.0.0)';
+export const USER_AGENT = 'DiscordBot (https://github.com/ideaSquared/ideasquared-bot, 1.0.0)';
 
 // A burst of events (say 50 issues closed at once) outruns Discord's per-channel limit, so a send keeps
 // retrying for a few seconds. GitHub waits 10 seconds for a webhook response.
