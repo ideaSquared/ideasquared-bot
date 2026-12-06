@@ -6,7 +6,7 @@ const SECRET = 'ship-secret';
 const env = {
 	DISCORD_BOT_TOKEN: 'bot-token',
 	SHIP_NOTIFY_SECRET: SECRET,
-	DISCORD_CHANNEL_GAMINGINIT_GITHUB: 'gi-github-id',
+	DISCORD_CHANNEL_GAMINGINIT_DEPLOYMENTS: 'gi-deployments-id',
 	DISCORD_CHANNEL_BOT_LOGS: 'logs-id',
 };
 
@@ -79,7 +79,7 @@ describe('POST /ship', () => {
 		const res = await ship(report);
 		expect(res.status).toBe(200);
 		const [{ channel, embed }] = posted();
-		expect(channel).toBe('gi-github-id');
+		expect(channel).toBe('gi-deployments-id');
 		expect(embed.title).toBe('🚀 gaminginit-bot shipped to production');
 		expect(embed.url).toBe(report.runUrl);
 		expect(embed.color).toBe(0x2eb67d);

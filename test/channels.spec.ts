@@ -80,6 +80,8 @@ describe('venture channels', () => {
 		expect(created().map((c) => c.body)).toEqual([
 			{ name: 'muck-in-github', type: 0, parent_id: 'dev-cat', permission_overwrites: privateOverwrites },
 			{ name: 'muck-in-releases', type: 0, parent_id: 'info-cat', permission_overwrites: [] },
+			{ name: 'muck-in-deployments', type: 0, parent_id: 'dev-cat', permission_overwrites: privateOverwrites },
+			{ name: 'muck-in-alerts', type: 0, parent_id: 'dev-cat', permission_overwrites: privateOverwrites },
 		]);
 		expect(postedTo()).toEqual(['new-muck-in-github']);
 	});
@@ -95,6 +97,24 @@ describe('venture channels', () => {
 		guildChannels = [info];
 		expect((await send('ping', { zen: 'z', hook_id: 1, ...base })).status).toBe(500);
 		expect(created().map((c) => c.body.name)).toEqual(['muck-in-releases']);
+	});
+
+	it('posts deploys to the deployments channel once it exists', async () => {
+		guildChannels.push({ id: 'mi-deployments', name: 'muck-in-deployments', type: 0 });
+		const deploy = { ...base, action: 'created', deployment: { sha: 'abcdef1' }, deployment_status: { state: 'success' } };
+		expect((await send('deployment_status', deploy)).status).toBe(200);
+		expect(postedTo()).toEqual(['mi-deployments']);
+	});
+
+	it('falls back to the github channel until the deployments channel exists, and says how to create it', async () => {
+		guildChannels.push({ id: 'mi-github', name: 'muck-in-github', type: 0 });
+		const deploy = { ...base, action: 'created', deployment: { sha: 'abcdef1' }, deployment_status: { state: 'success' } };
+		expect((await send('deployment_status', deploy)).status).toBe(200);
+		expect(postedTo()).toContain('mi-github');
+		expect(created()).toHaveLength(0);
+		const report = calls().find((c) => c.url.includes('/channels/logs-id/'));
+		expect(report?.body.content).toContain('#muck-in-deployments');
+		expect(report?.body.content).toContain('Redeliver');
 	});
 
 	it('uses the env var over the lookup when one is set', async () => {

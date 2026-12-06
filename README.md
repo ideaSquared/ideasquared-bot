@@ -6,13 +6,14 @@ Cloudflare Worker that receives GitHub webhooks and posts them to Discord **as t
 
 One GitHub webhook per project, pointing at `https://<worker>/<project>`:
 
-| Path          | Project                                                               |
-| ------------- | --------------------------------------------------------------------- |
-| `/ads`        | AdoptDontShop                                                         |
-| `/pairflix`   | Pairflix                                                              |
-| `/creatrgrid` | CreatrGrid                                                            |
-| `/gaminginit` | GamingInit (`gaminginit` + `gaminginit-bot` repos share this webhook) |
-| `/muck-in`    | Muck In, a Wellyboot Games game (see [Ventures](#ventures))           |
+| Path           | Project                                                               |
+| -------------- | --------------------------------------------------------------------- |
+| `/ads`         | AdoptDontShop                                                         |
+| `/pairflix`    | Pairflix                                                              |
+| `/creatrgrid`  | CreatrGrid                                                            |
+| `/gaminginit`  | GamingInit (`gaminginit` + `gaminginit-bot` repos share this webhook) |
+| `/ideasquared` | ideaSquared                                                           |
+| `/muck-in`     | Muck In, a Wellyboot Games game (see [Ventures](#ventures))           |
 
 Events → channels (see `src/config.ts`):
 
@@ -20,19 +21,26 @@ Events → channels (see `src/config.ts`):
 | ------------------------------------------------------------------- | -------------------------------------------------- |
 | `pull_request`, `issues` (and push/discussion/star/fork if enabled) | `<project>-github` (private)                       |
 | `release` (published)                                               | `<project>-releases` (public) + `<project>-github` |
-| `deployment_status` (success / failure / error)                     | `<project>-github`                                 |
-| `check_run` (completed, Cloudflare Workers Builds only)             | `<project>-github`                                 |
+| `deployment_status` (success / failure / error)                     | `<project>-deployments` (private)                  |
+| `check_run` (completed, Cloudflare Workers Builds only)             | `<project>-deployments`                            |
+| shipper deploy reports (`POST /ship`)                               | `<project>-deployments`                            |
+| alerts (`/alert`, Alertmanager, GlitchTip)                          | `<project>-alerts` (private)                       |
+
+Until a project's `-deployments` or `-alerts` channel exists, what would go there is posted to `<project>-github`,
+and `#bot-logs` says to redeliver the webhook's ping to create it.
 
 ## Ventures
 
-Each venture has its own Discord server, made from the venture server template. The ideaSquared server keeps the
-shared channels (`#bot-logs`, `#ship-status`, `#github-status`, domain alerts) and the older projects' channels.
+Each venture has its own Discord server: ideaSquared (AdoptDontShop, Pairflix, CreatrGrid, GamingInit, ideaSquared)
+and Wellyboot Games (Muck In), the latter made from the venture server template. The ideaSquared server also keeps the
+shared channels (`#bot-logs`, `#ship-status`, `#github-status`, domain alerts), configured by ID.
 
-A project in a venture (`venture` in `PROJECTS`, server ID in `VENTURES`, both in `src/config.ts`) needs no channel
-IDs. The bot finds `#<key>-github` and `#<key>-releases` (e.g. `#muck-in-github`; underscores in the key become hyphens) by name in the venture's server
-and caches the IDs in `BOT_STATE` for an hour. When GitHub pings a new webhook, the bot creates any of the two that are
-missing: `-github` in the **Dev** category and `-releases` in the **Info** category, copying the category's
-permissions. Without the category the channel is not created, and `#bot-logs` says what is missing. A
+Every project names its venture (`venture` in `PROJECTS`, server ID in `VENTURES`, both in `src/config.ts`), so it
+needs no channel IDs. The bot finds `#<key>-github`, `-releases`, `-deployments` and `-alerts` (e.g. `#ads-github`,
+`#muck-in-alerts`; underscores in the key become hyphens) by name in the venture's server and caches the IDs in
+`BOT_STATE` for an hour. When GitHub pings a webhook (on creation, or **Redeliver** on the ping in the webhook's
+Recent Deliveries), the bot creates any that are missing: `-releases` in the **Info** category and the rest in the
+**Dev** category, copying the category's permissions. Without the category the channel is not created, and `#bot-logs` says what is missing. A
 `DISCORD_CHANNEL_<KEY>_<KIND>` env var, if set, still wins over the lookup.
 
 The bot needs **View Channel** and **Manage Channels** in the venture server, plus the permissions below for posting.
@@ -54,7 +62,7 @@ Discord rate-limits is retried for up to 8 seconds.
 ## Deploy reports from shipper
 
 Repos that deploy with [ideaSquared/shipper](https://github.com/ideaSquared/shipper) send a signed report to
-`POST /ship` after every deploy, and when a deploy is blocked. The bot posts one embed to `<project>-github`:
+`POST /ship` after every deploy, and when a deploy is blocked. The bot posts one embed to `<project>-deployments`:
 
 - the outcome in the title (shipped, rolled back, failed, blocked), linking to the Actions run;
 - who shipped it and when (shown in each reader's own time zone);
@@ -84,7 +92,7 @@ The board only knows what shipper has reported since it started, so a product ap
 ## Alerts from products
 
 Products send operational alerts to `POST /alert` instead of keeping their own Discord webhook. The bot posts each
-alert to `<project>-github` (private) with an `@everyone` mention, as an embed titled with 🚨 (critical, red) or
+alert to `<project>-alerts` (private) with an `@everyone` mention, as an embed titled with 🚨 (critical, red) or
 ⚠️ (warning, amber), the details as the description and the source and project in the footer.
 
 ```json
@@ -99,7 +107,7 @@ alert to `<project>-github` (private) with an `@everyone` mention, as an embed t
 
 - `project` must be a key of `PROJECTS`, `severity` is `critical` or `warning`, `title` is 1-200 characters; unknown keys are ignored.
 - For the `@everyone` mention to ping, the bot needs **Mention @everyone, @here, and All Roles** in each
-  `<project>-github` channel (as well as View Channel, Send Messages and Embed Links). Without it Discord still
+  `<project>-alerts` channel (as well as View Channel, Send Messages and Embed Links). Without it Discord still
   posts the alert, and `/alert` still answers 200, but nobody is notified.
 - Requests are checked with `X-Alert-Signature-256: sha256=<hex>` (HMAC-SHA256 of the raw body, like `/ship`) using the
   `ALERT_SECRET` secret. Set the same value on each sending Worker (`wrangler secret put ALERT_SECRET`).
@@ -124,7 +132,7 @@ Alertmanager cannot sign a body, so it posts its standard webhook JSON to `POST 
 Products that report errors to a self-hosted GlitchTip (Adopt Don't Shop does) post GlitchTip's alerts to
 `POST /alert/glitchtip/<project>?secret=<GLITCHTIP_WEBHOOK_SECRET_<PROJECT>>`. The bot reads GlitchTip's **Generic
 webhook** body (`text`, `attachments[]` with `title`, `title_link`, `color`, `fields`, as sent by GlitchTip 7's
-`apps/alerts/webhooks.py`) and posts one embed per issue (at most 10) to `<project>-github`, **without** a ping: a new
+`apps/alerts/webhooks.py`) and posts one embed per issue (at most 10) to `<project>-alerts`, **without** a ping: a new
 error is not a page.
 
 - The title keeps only the error type before the first `:` (`TypeError: ... alex@example.com` becomes `🐞 TypeError`;
@@ -146,7 +154,7 @@ Operator steps (Adopt Don't Shop, project key `ads`):
 3. Add a recipient of type **Generic webhook** (not Discord: that would post straight to a Discord webhook and bypass
    the bot) with the URL
    `https://ideasquared-bot.idea-squared.workers.dev/alert/glitchtip/ads?secret=<the secret>`. Use **Send test
-   notification** to check it: a `🐞` embed appears in `ads-github`.
+   notification** to check it: a `🐞` embed appears in `ads-alerts`.
 4. Repeat steps 2-3 for each GlitchTip project of the product; they share the product's secret.
 
 GlitchTip runs on the product's Docker network and needs outbound HTTPS to the Worker (it has it). Keep
@@ -160,28 +168,17 @@ Secrets (`wrangler secret put <NAME>`):
 - `SHIP_NOTIFY_SECRET` – shared secret for shipper's deploy reports (`POST /ship`)
 - `ALERT_SECRET` – shared secret for product alerts (`POST /alert`)
 - `GLITCHTIP_WEBHOOK_SECRET_<PROJECT>` – per-project secret for GlitchTip alerts (`POST /alert/glitchtip/<project>`), set for `ADS`
-- `GITHUB_WEBHOOK_SECRET_<PROJECT>` – per-project GitHub webhook secret (`ADS`, `PAIRFLIX`, `CREATRGRID`, `GAMINGINIT`, `IDEASQUARED`); set the same value in that repo's webhook settings. Requests without a valid `X-Hub-Signature-256` are rejected.
+- `GITHUB_WEBHOOK_SECRET_<PROJECT>` – per-project GitHub webhook secret (`ADS`, `PAIRFLIX`, `CREATRGRID`, `GAMINGINIT`, `IDEASQUARED`, `MUCK_IN`); set the same value in that repo's webhook settings. Requests without a valid `X-Hub-Signature-256` are rejected.
 
-Channel IDs (not secret; `wrangler.jsonc` `vars` or secrets):
+Shared channel IDs (not secret; `wrangler.jsonc` `vars`). Project channels are found by name (see [Ventures](#ventures)); a
+`DISCORD_CHANNEL_<PROJECT>_<KIND>` var (KIND `GITHUB`, `RELEASES`, `DEPLOYMENTS` or `ALERTS`) overrides that if ever needed.
 
-- `DISCORD_CHANNEL_<PROJECT>_<KIND>` where KIND is `PUBLIC`, `RELEASES`, `DEVELOPMENT`, `GITHUB`, `INTERNAL`
-- `DISCORD_CHANNEL_BOT_LOGS`
-
-| Variable                              | Channel ID            |
-| ------------------------------------- | --------------------- |
-| `DISCORD_CHANNEL_ADS_GITHUB`          | `1568708022765883533` |
-| `DISCORD_CHANNEL_ADS_RELEASES`        | `1568707993326067864` |
-| `DISCORD_CHANNEL_PAIRFLIX_GITHUB`     | `1568708231511937185` |
-| `DISCORD_CHANNEL_PAIRFLIX_RELEASES`   | `1568708218782482442` |
-| `DISCORD_CHANNEL_CREATRGRID_GITHUB`   | `1568708444318601386` |
-| `DISCORD_CHANNEL_CREATRGRID_RELEASES` | `1568708410692739153` |
-| `DISCORD_CHANNEL_GAMINGINIT_GITHUB`   | `1568967721838977064` |
-| `DISCORD_CHANNEL_GAMINGINIT_RELEASES` | `1568967675726790677` |
-| `DISCORD_CHANNEL_IDEASQUARED_GITHUB`  | `1570920349070004234` |
-| `DISCORD_CHANNEL_SHIP_STATUS`         | `1570920375708287046` |
-| `DISCORD_CHANNEL_BOT_LOGS`            | `1568708548605771797` |
-| `DISCORD_CHANNEL_DOMAIN_ALERTS`       | `1568741669954654338` |
-| `DISCORD_CHANNEL_GITHUB_STATUS`       | `1570181749642891386` |
+| Variable                        | Channel ID            |
+| ------------------------------- | --------------------- |
+| `DISCORD_CHANNEL_SHIP_STATUS`   | `1570920375708287046` |
+| `DISCORD_CHANNEL_BOT_LOGS`      | `1568708548605771797` |
+| `DISCORD_CHANNEL_DOMAIN_ALERTS` | `1568741669954654338` |
+| `DISCORD_CHANNEL_GITHUB_STATUS` | `1570181749642891386` |
 
 The bot needs **View Channel** and **Send Messages** (plus **Embed Links**) on each channel it posts to, granted via category permissions.
 

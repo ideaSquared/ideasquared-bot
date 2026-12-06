@@ -6,7 +6,7 @@ const SECRET = 'alert-secret';
 const env = {
 	DISCORD_BOT_TOKEN: 'bot-token',
 	ALERT_SECRET: SECRET,
-	DISCORD_CHANNEL_CREATRGRID_GITHUB: 'cg-github-id',
+	DISCORD_CHANNEL_CREATRGRID_ALERTS: 'cg-alerts-id',
 	DISCORD_CHANNEL_BOT_LOGS: 'logs-id',
 };
 
@@ -51,12 +51,12 @@ beforeEach(() => {
 });
 
 describe('POST /alert', () => {
-	it('pings @everyone in the project github channel with a critical embed', async () => {
+	it('pings @everyone in the project alerts channel with a critical embed', async () => {
 		const res = await send(alert);
 		expect(res.status).toBe(200);
 		expect(await res.json()).toEqual({ ok: true });
 		const [{ channel, message }] = posted();
-		expect(channel).toBe('cg-github-id');
+		expect(channel).toBe('cg-alerts-id');
 		expect(message.content).toBe('@everyone');
 		expect(message.allowed_mentions).toEqual({ parse: ['everyone'] });
 		expect(message.embeds[0].title).toBe('🚨 Sync queue is failing');
@@ -123,7 +123,7 @@ describe('POST /alert', () => {
 
 	it('answers 502 and reports to #bot-logs when Discord fails', async () => {
 		fetchMock.mockImplementation(async (url: string) =>
-			String(url).includes('/channels/cg-github-id/') ? new Response('boom', { status: 500 }) : new Response('{}', { status: 200 }),
+			String(url).includes('/channels/cg-alerts-id/') ? new Response('boom', { status: 500 }) : new Response('{}', { status: 200 }),
 		);
 		const res = await send(alert);
 		expect(res.status).toBe(502);
@@ -134,7 +134,7 @@ describe('POST /alert', () => {
 	it("keeps Discord's response body out of the console log and #bot-logs, giving only the status", async () => {
 		const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
 		fetchMock.mockImplementation(async (url: string) =>
-			String(url).includes('/channels/cg-github-id/') ? new Response('secret-body', { status: 500 }) : new Response('{}', { status: 200 }),
+			String(url).includes('/channels/cg-alerts-id/') ? new Response('secret-body', { status: 500 }) : new Response('{}', { status: 200 }),
 		);
 		await send(alert);
 		const lines = spy.mock.calls.map(([line]) => JSON.parse(String(line)));

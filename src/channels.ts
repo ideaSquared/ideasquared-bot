@@ -9,11 +9,13 @@ const CACHE_TTL_SECONDS = 3600;
 const GUILD_TEXT = 0;
 const GUILD_CATEGORY = 4;
 
-// The category a missing channel is created in. Its permissions are copied, so `github` stays private
-// (the template's private Dev category) and `releases` is public (the template's Info category).
-export const CHANNEL_CATEGORY: Partial<Record<ChannelKind, string>> = {
+// The category a missing channel is created in. Its permissions are copied, so the private kinds go in the
+// template's private Dev category and `releases` in the public Info category.
+export const CHANNEL_CATEGORY: Record<ChannelKind, string> = {
 	github: 'Dev',
 	releases: 'Info',
+	deployments: 'Dev',
+	alerts: 'Dev',
 };
 
 type KVBindings = { BOT_STATE?: KVNamespace };
@@ -64,7 +66,7 @@ export const findChannel = async (env: Env, project: Project, kind: ChannelKind,
 	const channels = await discord<GuildChannel[]>(token, `/guilds/${guildId}/channels`);
 	let channel = channels.find((c) => c.type === GUILD_TEXT && c.name === name);
 	if (!channel && create) {
-		const categoryName = CHANNEL_CATEGORY[kind]?.toLowerCase();
+		const categoryName = CHANNEL_CATEGORY[kind].toLowerCase();
 		const category = channels.find((c) => c.type === GUILD_CATEGORY && c.name.toLowerCase() === categoryName);
 		// Without its category the channel's permissions are unknown (a private channel could come out public).
 		if (!category) return undefined;

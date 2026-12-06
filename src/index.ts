@@ -1,4 +1,5 @@
 import {
+	CHANNEL_FALLBACK,
 	CLOUDFLARE_BUILDS_APP_SLUG,
 	ChannelKind,
 	DOMAIN_CRON,
@@ -252,9 +253,9 @@ const handleShip = async (request: Request, env: Env): Promise<Response> => {
 		await logToBotLogs(env, 'ship-unknown-project', `Ship report for unknown project '${report.project}' (${report.repository})`);
 		return new Response('Unknown project', { status: 404 });
 	}
-	const channelId = await channelFor(env, project, 'github');
+	const channelId = await channelFor(env, project, 'deployments');
 	if (!channelId) {
-		const msg = `No channel configured for ${project.name} ship report (expected ${channelHint(project, 'github')})`;
+		const msg = `No channel configured for ${project.name} ship report (expected ${channelHint(project, 'deployments')})`;
 		await logToBotLogs(env, 'ship-no-channel', msg);
 		return new Response(`Error: ${msg}`, { status: 500 });
 	}
@@ -304,9 +305,9 @@ const handleAlert = async (request: Request, env: Env): Promise<Response> => {
 	const projectKey = alert.project.toLowerCase();
 	if (!Object.prototype.hasOwnProperty.call(PROJECTS, projectKey)) return new Response('Unknown project', { status: 400 });
 	const project = PROJECTS[projectKey];
-	const channelId = await channelFor(env, project, 'github');
+	const channelId = await channelFor(env, project, 'alerts');
 	if (!channelId) {
-		const msg = `No channel configured for ${project.name} alert (expected ${channelHint(project, 'github')})`;
+		const msg = `No channel configured for ${project.name} alert (expected ${channelHint(project, 'alerts')})`;
 		await logToBotLogs(env, 'alert-no-channel', msg);
 		return new Response(`Error: ${msg}`, { status: 500 });
 	}
@@ -343,9 +344,9 @@ const handleAlertmanager = async (request: Request, env: Env, projectKey: string
 	const payload = result.data;
 
 	const project = PROJECTS[projectKey];
-	const channelId = await channelFor(env, project, 'github');
+	const channelId = await channelFor(env, project, 'alerts');
 	if (!channelId) {
-		const msg = `No channel configured for ${project.name} alert (expected ${channelHint(project, 'github')})`;
+		const msg = `No channel configured for ${project.name} alert (expected ${channelHint(project, 'alerts')})`;
 		await logToBotLogs(env, 'alert-no-channel', msg);
 		return new Response(`Error: ${msg}`, { status: 500 });
 	}
@@ -384,9 +385,9 @@ const handleGlitchTip = async (request: Request, env: Env, projectKey: string): 
 	const result = GlitchTipSchema.safeParse(parsed);
 	if (!result.success) return new Response('Invalid GlitchTip payload', { status: 400 });
 
-	const channelId = await channelFor(env, project, 'github');
+	const channelId = await channelFor(env, project, 'alerts');
 	if (!channelId) {
-		const msg = `No channel configured for ${project.name} GlitchTip alert (expected ${channelHint(project, 'github')})`;
+		const msg = `No channel configured for ${project.name} GlitchTip alert (expected ${channelHint(project, 'alerts')})`;
 		await logToBotLogs(env, 'alert-no-channel', msg);
 		return new Response(`Error: ${msg}`, { status: 500 });
 	}
@@ -412,15 +413,24 @@ const isEventEnabled = (eventType: GitHubEventType | null): eventType is GitHubE
 };
 
 // A project's channel: its env var, or found by name in its venture's server. A Discord failure during the lookup
-// is reported to #bot-logs and treated as not found.
+// is reported to #bot-logs and treated as not found. A missing deployments or alerts channel falls back to the
+// github channel (see CHANNEL_FALLBACK) until the next ping creates it.
 const channelFor = async (env: Env, project: Project, kind: ChannelKind, create = false): Promise<string | undefined> => {
+	let id: string | undefined;
 	try {
-		return await findChannel(env, project, kind, create);
+		id = await findChannel(env, project, kind, create);
 	} catch (error) {
 		const reason = error instanceof DiscordError ? `HTTP ${error.status}` : 'request failed';
 		await logToBotLogs(env, 'channel-lookup-failed', `${project.name}: could not find ${channelHint(project, kind)}: ${reason}`, error);
-		return undefined;
 	}
+	const fallback = CHANNEL_FALLBACK[kind];
+	if (id || create || !fallback) return id;
+	await logToBotLogs(
+		env,
+		'channel-fallback',
+		`${project.name}: no ${channelHint(project, kind)}, posted to its ${fallback} channel instead. Redeliver the GitHub webhook's ping to create it.`,
+	);
+	return channelFor(env, project, fallback);
 };
 
 const resolveChannels = async (env: Env, project: Project, kinds: ChannelKind[]): Promise<{ kind: ChannelKind; id: string }[]> => {
@@ -488,9 +498,9 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
 	try {
 		// GitHub sends a ping when a webhook is created; confirm it in the project's github channel
 		if (request.headers.get('X-GitHub-Event') === 'ping') {
-			// The ping is the one event that creates a venture project's missing channels.
+			// The ping is the one event that creates a project's missing channels.
 			const channelId = await channelFor(env, project, 'github', true);
-			await channelFor(env, project, 'releases', true);
+			for (const kind of ['releases', 'deployments', 'alerts'] as const) await channelFor(env, project, kind, true);
 			if (!channelId) {
 				const msg = `No channel configured for ${project.name} ping (expected ${channelHint(project, 'github')})`;
 				await logToBotLogs(env, 'ping-no-channel', msg);

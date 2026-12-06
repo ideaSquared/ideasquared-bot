@@ -7,7 +7,7 @@ const SECRET = 'glitchtip-secret';
 const env = {
 	DISCORD_BOT_TOKEN: 'bot-token',
 	GLITCHTIP_WEBHOOK_SECRET_ADS: SECRET,
-	DISCORD_CHANNEL_ADS_GITHUB: 'ads-github-id',
+	DISCORD_CHANNEL_ADS_ALERTS: 'ads-alerts-id',
 	DISCORD_CHANNEL_BOT_LOGS: 'logs-id',
 };
 
@@ -58,11 +58,11 @@ beforeEach(() => {
 });
 
 describe('POST /alert/glitchtip/:project', () => {
-	it('posts the issue to the project github channel as an embed without a ping', async () => {
+	it('posts the issue to the project alerts channel as an embed without a ping', async () => {
 		const res = await send(issueAlert);
 		expect(res.status).toBe(200);
 		const [{ channel, message }] = posted();
-		expect(channel).toBe('ads-github-id');
+		expect(channel).toBe('ads-alerts-id');
 		expect(message.content).toBeUndefined();
 		expect(message.allowed_mentions).toEqual({ parse: [] });
 		expect(message.embeds).toHaveLength(1);

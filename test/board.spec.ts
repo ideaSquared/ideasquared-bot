@@ -127,7 +127,7 @@ describe('POST /ship board', () => {
 	const baseEnv = {
 		DISCORD_BOT_TOKEN: 'bot-token',
 		SHIP_NOTIFY_SECRET: SECRET,
-		DISCORD_CHANNEL_GAMINGINIT_GITHUB: 'gi-github-id',
+		DISCORD_CHANNEL_GAMINGINIT_DEPLOYMENTS: 'gi-deployments-id',
 		DISCORD_CHANNEL_SHIP_STATUS: 'board-id',
 		DISCORD_CHANNEL_BOT_LOGS: 'logs-id',
 	};
@@ -137,7 +137,7 @@ describe('POST /ship board', () => {
 
 		expect((await send(env, report())).status).toBe(200);
 		expect(calls()).toEqual([
-			{ url: 'https://discord.com/api/v10/channels/gi-github-id/messages', method: 'POST' },
+			{ url: 'https://discord.com/api/v10/channels/gi-deployments-id/messages', method: 'POST' },
 			{ url: 'https://discord.com/api/v10/channels/board-id/messages', method: 'POST' },
 		]);
 		expect((await board.saved())?.messageId).toBe('board-msg');
