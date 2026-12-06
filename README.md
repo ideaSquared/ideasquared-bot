@@ -12,7 +12,7 @@ One GitHub webhook per project, pointing at `https://<worker>/<project>`:
 | `/pairflix`   | Pairflix                                                              |
 | `/creatrgrid` | CreatrGrid                                                            |
 | `/gaminginit` | GamingInit (`gaminginit` + `gaminginit-bot` repos share this webhook) |
-| `/wellyboot`  | Wellyboot Games (its own Discord server, see [Ventures](#ventures))   |
+| `/muck-in`    | Muck In, a Wellyboot Games game (see [Ventures](#ventures))           |
 
 Events → channels (see `src/config.ts`):
 
@@ -29,7 +29,7 @@ Each venture has its own Discord server, made from the venture server template. 
 shared channels (`#bot-logs`, `#ship-status`, `#github-status`, domain alerts) and the older projects' channels.
 
 A project in a venture (`venture` in `PROJECTS`, server ID in `VENTURES`, both in `src/config.ts`) needs no channel
-IDs. The bot finds `#<key>-github` and `#<key>-releases` (e.g. `#wellyboot-github`) by name in the venture's server
+IDs. The bot finds `#<key>-github` and `#<key>-releases` (e.g. `#muck-in-github`; underscores in the key become hyphens) by name in the venture's server
 and caches the IDs in `BOT_STATE` for an hour. When GitHub pings a new webhook, the bot creates any of the two that are
 missing: `-github` in the **Dev** category and `-releases` in the **Info** category, copying the category's
 permissions. Without the category the channel is not created, and `#bot-logs` says what is missing. A

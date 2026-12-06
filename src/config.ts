@@ -1,7 +1,7 @@
 // Project + channel routing. Adding a project = one entry in PROJECTS plus its webhook secret.
 //
 // A project in a venture (its own Discord server, see VENTURES) finds its channels by name: #<key>-github and
-// #<key>-releases, e.g. #wellyboot-github. The GitHub ping creates them if they are missing (see channels.ts).
+// #<key>-releases, e.g. #muck-in-github. The GitHub ping creates them if they are missing (see channels.ts).
 // Projects without a venture use channel ID env vars.
 //
 // Env vars (naming is the same for every project):
@@ -44,7 +44,7 @@ export const PROJECTS: Record<string, Project> = {
 	creatrgrid: { key: 'CREATRGRID', name: 'CreatrGrid' },
 	gaminginit: { key: 'GAMINGINIT', name: 'GamingInit' },
 	ideasquared: { key: 'IDEASQUARED', name: 'ideaSquared' },
-	wellyboot: { key: 'WELLYBOOT', name: 'Wellyboot Games', venture: 'wellyboot' },
+	'muck-in': { key: 'MUCK_IN', name: 'Muck In', venture: 'wellyboot' },
 };
 
 export type GitHubEventType =
@@ -86,8 +86,8 @@ export interface Env {
 
 export const channelEnvVar = (project: Project, kind: ChannelKind): string => `DISCORD_CHANNEL_${project.key}_${kind.toUpperCase()}`;
 
-// A venture project's channel name, e.g. wellyboot-github
-export const channelName = (project: Project, kind: ChannelKind): string => `${project.key.toLowerCase()}-${kind}`;
+// A venture project's channel name, e.g. muck-in-github for key MUCK_IN
+export const channelName = (project: Project, kind: ChannelKind): string => `${project.key.toLowerCase().replace(/_/g, '-')}-${kind}`;
 
 export const secretEnvVar = (project: Project): string => `GITHUB_WEBHOOK_SECRET_${project.key}`;
 

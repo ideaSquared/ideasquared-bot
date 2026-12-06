@@ -6,7 +6,7 @@ const GUILD = '1579228949731479734';
 
 const env = {
 	DISCORD_BOT_TOKEN: 'bot-token',
-	GITHUB_WEBHOOK_SECRET_WELLYBOOT: SECRET,
+	GITHUB_WEBHOOK_SECRET_MUCK_IN: SECRET,
 	DISCORD_CHANNEL_BOT_LOGS: 'logs-id',
 };
 
@@ -19,7 +19,7 @@ const sign = async (secret: string, body: string) => {
 const send = async (event: string, payload: unknown, e: Record<string, string> = env) => {
 	const body = JSON.stringify(payload);
 	return worker.fetch(
-		new Request('http://example.com/wellyboot', {
+		new Request('http://example.com/muck-in', {
 			method: 'POST',
 			body,
 			headers: { 'X-GitHub-Event': event, 'X-Hub-Signature-256': await sign(SECRET, body) },
@@ -69,7 +69,7 @@ beforeEach(() => {
 
 describe('venture channels', () => {
 	it('finds an existing channel by name in the venture server', async () => {
-		guildChannels.push({ id: 'wb-github', name: 'wellyboot-github', type: 0 });
+		guildChannels.push({ id: 'wb-github', name: 'muck-in-github', type: 0 });
 		expect((await send('pull_request', pr)).status).toBe(200);
 		expect(postedTo()).toEqual(['wb-github']);
 		expect(created()).toHaveLength(0);
@@ -78,27 +78,27 @@ describe('venture channels', () => {
 	it('creates missing channels on the ping, in their categories with their permissions', async () => {
 		expect((await send('ping', { zen: 'z', hook_id: 1, ...base })).status).toBe(200);
 		expect(created().map((c) => c.body)).toEqual([
-			{ name: 'wellyboot-github', type: 0, parent_id: 'dev-cat', permission_overwrites: privateOverwrites },
-			{ name: 'wellyboot-releases', type: 0, parent_id: 'info-cat', permission_overwrites: [] },
+			{ name: 'muck-in-github', type: 0, parent_id: 'dev-cat', permission_overwrites: privateOverwrites },
+			{ name: 'muck-in-releases', type: 0, parent_id: 'info-cat', permission_overwrites: [] },
 		]);
-		expect(postedTo()).toEqual(['new-wellyboot-github']);
+		expect(postedTo()).toEqual(['new-muck-in-github']);
 	});
 
 	it('does not create channels for other events, and reports the missing channel', async () => {
 		expect((await send('pull_request', pr)).status).toBe(500);
 		expect(created()).toHaveLength(0);
 		const report = calls().find((c) => c.url.includes('/channels/logs-id/'));
-		expect(report?.body.content).toContain('#wellyboot-github in the Wellyboot Games server');
+		expect(report?.body.content).toContain('#muck-in-github in the Wellyboot Games server');
 	});
 
 	it('creates nothing when the category is missing, so a private channel cannot come out public', async () => {
 		guildChannels = [info];
 		expect((await send('ping', { zen: 'z', hook_id: 1, ...base })).status).toBe(500);
-		expect(created().map((c) => c.body.name)).toEqual(['wellyboot-releases']);
+		expect(created().map((c) => c.body.name)).toEqual(['muck-in-releases']);
 	});
 
 	it('uses the env var over the lookup when one is set', async () => {
-		expect((await send('pull_request', pr, { ...env, DISCORD_CHANNEL_WELLYBOOT_GITHUB: 'env-id' })).status).toBe(200);
+		expect((await send('pull_request', pr, { ...env, DISCORD_CHANNEL_MUCK_IN_GITHUB: 'env-id' })).status).toBe(200);
 		expect(postedTo()).toEqual(['env-id']);
 		expect(calls().some((c) => c.url.includes('/guilds/'))).toBe(false);
 	});
