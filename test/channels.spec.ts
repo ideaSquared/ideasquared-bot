@@ -104,7 +104,9 @@ describe('venture channels', () => {
 		// The ideaSquared server's projects (no Info category there, so no -releases) and its overview channels
 		const parentCreated = createdIn(PARENT).map((c) => c.body.name);
 		expect(parentCreated).toContain('ideasquared-deployments');
-		expect(parentCreated).not.toContain('ads-releases');
+		expect(parentCreated).not.toContain('gaminginit-releases');
+		// AdoptDontShop is a venture with its own server, so nothing of it is created in ideaSquared's
+		expect(parentCreated.some((name) => name.startsWith('ads-'))).toBe(false);
 		expect(
 			createdIn(PARENT)
 				.filter((c) => c.body.name.startsWith('all-'))
@@ -114,7 +116,7 @@ describe('venture channels', () => {
 			['all-deployments', 'parent-dev'],
 			['all-alerts', 'parent-dev'],
 		]);
-		expect(postBody('logs-id').content).toContain('#ads-releases: no Info category the bot can see in the ideaSquared server');
+		expect(postBody('logs-id').content).toContain('#gaminginit-releases: no Info category the bot can see in the ideaSquared server');
 
 		// The next run finds them all and creates nothing more.
 		const before = createdIn(GUILD).length + createdIn(PARENT).length;

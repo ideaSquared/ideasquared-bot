@@ -45,9 +45,19 @@ PRs and issues are not copied. The channels are found by name in the ideaSquared
 
 ## Ventures
 
-Each venture has its own Discord server: ideaSquared (AdoptDontShop, Pairflix, CreatrGrid, GamingInit, ideaSquared)
-and Wellyboot Games (Muck In), the latter made from the venture server template. The ideaSquared server also keeps the
-shared channels (`#bot-logs`, `#ship-status`, `#github-status`, domain alerts), configured by ID.
+ideaSquared is the parent company. Each venture under it has its own Discord server, made from the venture server
+template, holding the channels of its projects:
+
+| Server          | Projects                                                     |
+| --------------- | ------------------------------------------------------------ |
+| AdoptDontShop   | AdoptDontShop (`ads`)                                        |
+| Pairflix        | Pairflix                                                     |
+| CreatrGrid      | CreatrGrid                                                   |
+| Wellyboot Games | one project per game: Muck In                                |
+| ideaSquared     | GamingInit, ideaSquared (no venture server of their own yet) |
+
+The ideaSquared server gives the overview of every venture (see [ideaSquared overview](#ideasquared-overview)) and keeps
+the shared channels (`#bot-logs`, `#ship-status`, `#github-status`, domain alerts), configured by ID.
 
 Every project names its venture (`venture` in `PROJECTS`, server ID in `VENTURES`, both in `src/config.ts`), so it
 needs no channel IDs. The bot finds `#<key>-github`, `-releases`, `-deployments` and `-alerts` (e.g. `#ads-github`,

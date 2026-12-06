@@ -49,17 +49,22 @@ export interface Venture {
 	guildId: string;
 }
 
-// One Discord server per venture. The ideaSquared server also keeps the shared channels, configured by ID:
-// #bot-logs, #ship-status, #github-status and domain alerts.
+// One Discord server per venture; a venture can have several projects (Wellyboot Games has one per game).
+// ideaSquared is the parent company: its server gets the #all-* overview of every venture (see OVERVIEW_VENTURE),
+// keeps the shared channels configured by ID (#bot-logs, #ship-status, #github-status, domain alerts), and holds
+// the projects that have no venture server of their own.
 export const VENTURES: Record<string, Venture> = {
 	ideasquared: { name: 'ideaSquared', guildId: '1066068524109414473' },
+	adoptdontshop: { name: 'AdoptDontShop', guildId: '1579227789201121361' },
+	pairflix: { name: 'Pairflix', guildId: '1579244057085874366' },
+	creatrgrid: { name: 'CreatrGrid', guildId: '1579228636274499697' },
 	wellyboot: { name: 'Wellyboot Games', guildId: '1579228949731479734' },
 };
 
 export const PROJECTS: Record<string, Project> = {
-	ads: { key: 'ADS', name: 'AdoptDontShop', repo: 'ideaSquared/adopt-dont-shop', venture: 'ideasquared' },
-	pairflix: { key: 'PAIRFLIX', name: 'Pairflix', venture: 'ideasquared' },
-	creatrgrid: { key: 'CREATRGRID', name: 'CreatrGrid', venture: 'ideasquared' },
+	ads: { key: 'ADS', name: 'AdoptDontShop', repo: 'ideaSquared/adopt-dont-shop', venture: 'adoptdontshop' },
+	pairflix: { key: 'PAIRFLIX', name: 'Pairflix', venture: 'pairflix' },
+	creatrgrid: { key: 'CREATRGRID', name: 'CreatrGrid', venture: 'creatrgrid' },
 	gaminginit: { key: 'GAMINGINIT', name: 'GamingInit', venture: 'ideasquared' },
 	ideasquared: { key: 'IDEASQUARED', name: 'ideaSquared', venture: 'ideasquared' },
 	'muck-in': { key: 'MUCK_IN', name: 'Muck In', venture: 'wellyboot' },
