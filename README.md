@@ -27,7 +27,7 @@ Events → channels (see `src/config.ts`):
 | alerts (`/alert`, Alertmanager, GlitchTip)                          | `<project>-alerts` (private)                       |
 
 Until a project's `-deployments` or `-alerts` channel exists, what would go there is posted to `<project>-github`,
-and `#bot-logs` says to redeliver the webhook's ping to create it.
+and `#bot-logs` notes it; the cron creates the channel within 5 minutes.
 
 ## ideaSquared overview
 
@@ -41,8 +41,7 @@ venture, each naming its project:
 | `#all-alerts`      | alerts (`/alert`, Alertmanager, GlitchTip), without `@everyone`: the project's own channel already pinged |
 
 PRs and issues are not copied. The channels are found by name in the ideaSquared server (or pinned with
-`DISCORD_CHANNEL_ALL_RELEASES`, `_DEPLOYMENTS`, `_ALERTS`), and any webhook's ping creates missing ones in its **Dev**
-category. A failed or missing copy is reported to `#bot-logs` and never fails the request.
+`DISCORD_CHANNEL_ALL_RELEASES`, `_DEPLOYMENTS`, `_ALERTS`), and the cron creates missing ones in its **Dev** category. A failed or missing copy is reported to `#bot-logs` and never fails the request.
 
 ## Ventures
 
@@ -52,10 +51,10 @@ shared channels (`#bot-logs`, `#ship-status`, `#github-status`, domain alerts), 
 
 Every project names its venture (`venture` in `PROJECTS`, server ID in `VENTURES`, both in `src/config.ts`), so it
 needs no channel IDs. The bot finds `#<key>-github`, `-releases`, `-deployments` and `-alerts` (e.g. `#ads-github`,
-`#muck-in-alerts`; underscores in the key become hyphens) by name in the venture's server and caches the IDs in
-`BOT_STATE` for an hour. When GitHub pings a webhook (on creation, or **Redeliver** on the ping in the webhook's
-Recent Deliveries), the bot creates any that are missing: `-releases` in the **Info** category and the rest in the
-**Dev** category, copying the category's permissions. Without the category the channel is not created, and `#bot-logs` says what is missing. A
+`#muck-in-alerts`; underscores in the key become hyphens) by name in the venture's server. Every 5 minutes the cron
+creates any that are missing, with no webhook or ping needed: `-releases` in the **Info** category and the rest in the
+**Dev** category, copying the category's permissions. It also recreates a deleted channel and keeps the IDs cached in
+`BOT_STATE`. Without the category the channel is not created, and `#bot-logs` says what is missing. A
 `DISCORD_CHANNEL_<KEY>_<KIND>` env var, if set, still wins over the lookup.
 
 The bot needs **View Channel** and **Manage Channels** in the venture server, plus the permissions below for posting.
@@ -64,9 +63,11 @@ New venture:
 
 1. Create the server from the template link, invite the bot, give it the `Bots` role.
 2. Add the server ID to `VENTURES` and the project to `PROJECTS` with `venture` set.
-3. `wrangler secret put GITHUB_WEBHOOK_SECRET_<KEY>`, then add the GitHub webhook pointing at `/<key>`.
+3. Deploy. Within 5 minutes the project's channels exist.
+4. If the repo should post PRs, issues and releases: `wrangler secret put GITHUB_WEBHOOK_SECRET_<KEY>`, then add the
+   GitHub webhook pointing at `/<key>`.
 
-New project in an existing venture: steps 2 and 3 only.
+New project in an existing venture: steps 2 to 4.
 
 Deployments: subscribe the webhook to **Deployment statuses** if the repo deploys via a GitHub Actions job with an `environment`, or **Check runs** if it deploys via Cloudflare Workers Builds.
 

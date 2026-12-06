@@ -1,5 +1,6 @@
 import {
 	CHANNEL_FALLBACK,
+	CHANNEL_SETUP_CRON,
 	CLOUDFLARE_BUILDS_APP_SLUG,
 	ChannelKind,
 	DOMAIN_CRON,
@@ -8,7 +9,6 @@ import {
 	EVENT_ROUTES,
 	Env,
 	GitHubEventType,
-	OVERVIEW_KINDS,
 	OVERVIEW_ROUTES,
 	OverviewKind,
 	PROJECTS,
@@ -29,7 +29,7 @@ import {
 } from './alert';
 import { GLITCHTIP_SECRET_PARAM, GlitchTipSchema, createGlitchTipMessage, glitchtipSecretEnvVar } from './glitchtip';
 import { updateBoard } from './board';
-import { channelHint, findChannel, findOverviewChannel } from './channels';
+import { channelHint, ensureChannels, findChannel, findOverviewChannel } from './channels';
 import { DiscordError, logToBotLogs, postToChannel } from './discord';
 import { DomainBindings, checkDomain } from './domain';
 import { verifySignature } from './github';
@@ -426,21 +426,21 @@ const isEventEnabled = (eventType: GitHubEventType | null): eventType is GitHubE
 
 // A project's channel: its env var, or found by name in its venture's server. A Discord failure during the lookup
 // is reported to #bot-logs and treated as not found. A missing deployments or alerts channel falls back to the
-// github channel (see CHANNEL_FALLBACK) until the next ping creates it.
-const channelFor = async (env: Env, project: Project, kind: ChannelKind, create = false): Promise<string | undefined> => {
+// github channel (see CHANNEL_FALLBACK) until the cron creates it.
+const channelFor = async (env: Env, project: Project, kind: ChannelKind): Promise<string | undefined> => {
 	let id: string | undefined;
 	try {
-		id = await findChannel(env, project, kind, create);
+		id = await findChannel(env, project, kind);
 	} catch (error) {
 		const reason = error instanceof DiscordError ? `HTTP ${error.status}` : 'request failed';
 		await logToBotLogs(env, 'channel-lookup-failed', `${project.name}: could not find ${channelHint(project, kind)}: ${reason}`, error);
 	}
 	const fallback = CHANNEL_FALLBACK[kind];
-	if (id || create || !fallback) return id;
+	if (id || !fallback) return id;
 	await logToBotLogs(
 		env,
 		'channel-fallback',
-		`${project.name}: no ${channelHint(project, kind)}, posted to its ${fallback} channel instead. Redeliver the GitHub webhook's ping to create it.`,
+		`${project.name}: no ${channelHint(project, kind)}, posted to its ${fallback} channel instead. The bot creates missing channels every 5 minutes.`,
 	);
 	return channelFor(env, project, fallback);
 };
@@ -454,7 +454,7 @@ const postToOverview = async (env: Env, token: string, kind: OverviewKind, body:
 			await logToBotLogs(
 				env,
 				'overview-no-channel',
-				`No #${overviewChannelName(kind)} in the ideaSquared server. Redeliver any GitHub webhook's ping to create it.`,
+				`No #${overviewChannelName(kind)} in the ideaSquared server yet. The bot creates missing channels every 5 minutes.`,
 			);
 			return;
 		}
@@ -465,6 +465,12 @@ const postToOverview = async (env: Env, token: string, kind: OverviewKind, body:
 		const reason = error instanceof DiscordError ? `HTTP ${error.status}` : 'request failed';
 		await logToBotLogs(env, 'overview-delivery-failed', `#${overviewChannelName(kind)} post failed: ${reason}`);
 	}
+};
+
+// Cron: creates missing project and overview channels; what could not be set up goes to #bot-logs.
+const setUpChannels = async (env: Env): Promise<void> => {
+	const problems = await ensureChannels(env);
+	if (problems.length > 0) await logToBotLogs(env, 'channel-setup-failed', `Could not set up channels:\n- ${problems.join('\n- ')}`);
 };
 
 const resolveChannels = async (env: Env, project: Project, kinds: ChannelKind[]): Promise<{ kind: ChannelKind; id: string }[]> => {
@@ -482,6 +488,7 @@ export default {
 		// KV bindings don't fit Env's string index signature, so they're read separately
 		if (controller.cron === DOMAIN_CRON) ctx.waitUntil(checkDomain(env, env as unknown as DomainBindings));
 		if (controller.cron === GITHUB_STATUS_CRON) ctx.waitUntil(checkGitHubStatus(env, env as unknown as StatusBindings));
+		if (controller.cron === CHANNEL_SETUP_CRON) ctx.waitUntil(setUpChannels(env));
 	},
 
 	// GitHub drops the connection after 10 seconds; waitUntil lets a delivery that is still retrying finish.
@@ -532,17 +539,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
 	try {
 		// GitHub sends a ping when a webhook is created; confirm it in the project's github channel
 		if (request.headers.get('X-GitHub-Event') === 'ping') {
-			// The ping is the one event that creates a project's missing channels.
-			const channelId = await channelFor(env, project, 'github', true);
-			for (const kind of ['releases', 'deployments', 'alerts'] as const) await channelFor(env, project, kind, true);
-			for (const kind of OVERVIEW_KINDS) {
-				try {
-					await findOverviewChannel(env, kind, true);
-				} catch (error) {
-					const reason = error instanceof DiscordError ? `HTTP ${error.status}` : 'request failed';
-					await logToBotLogs(env, 'overview-create-failed', `Could not create #${overviewChannelName(kind)}: ${reason}`, error);
-				}
-			}
+			const channelId = await channelFor(env, project, 'github');
 			if (!channelId) {
 				const msg = `No channel configured for ${project.name} ping (expected ${channelHint(project, 'github')})`;
 				await logToBotLogs(env, 'ping-no-channel', msg);
