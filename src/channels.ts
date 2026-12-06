@@ -1,8 +1,11 @@
 import {
+	CHANNEL_KINDS,
 	ChannelKind,
 	Env,
+	OVERVIEW_KINDS,
 	OVERVIEW_VENTURE,
 	OverviewKind,
+	PROJECTS,
 	Project,
 	VENTURES,
 	channelEnvVar,
@@ -13,8 +16,9 @@ import {
 import { DISCORD_API, DiscordError, USER_AGENT } from './discord';
 
 // A venture's channels are found by name in its Discord server, so a new project needs no channel IDs.
-// Found IDs are cached in BOT_STATE for an hour; a deleted or renamed channel is picked up again after that.
-const CACHE_TTL_SECONDS = 3600;
+// Found IDs are cached in BOT_STATE. The cron (ensureChannels) checks every channel every 5 minutes, recreates a
+// deleted one and corrects the cache, so the cache can live a day; it writes only when an ID changes.
+const CACHE_TTL_SECONDS = 86400;
 
 // Discord channel types
 const GUILD_TEXT = 0;
@@ -60,50 +64,90 @@ export const channelHint = (project: Project, kind: ChannelKind): string =>
 	project.venture ? `#${channelName(project, kind)} in the ${VENTURES[project.venture].name} server` : channelEnvVar(project, kind);
 
 /**
- * The channel ID for a project's channel kind. An env var (`DISCORD_CHANNEL_<KEY>_<KIND>`) always wins; otherwise a
- * project in a venture looks the channel up by name in the venture's server. With `create`, a missing channel is
- * made in its category (see CHANNEL_CATEGORY); only the GitHub ping asks for that, so a burst of events cannot
- * create duplicates. Throws a DiscordError when Discord refuses a lookup or creation.
+ * The channel ID for a project's channel kind. An env var (`DISCORD_CHANNEL_<KEY>_<KIND>`) always wins; otherwise the
+ * channel is looked up by name in the project's venture server. Missing channels are created by ensureChannels, not
+ * here. Throws a DiscordError when Discord refuses the lookup.
  */
-export const findChannel = async (env: Env, project: Project, kind: ChannelKind, create = false): Promise<string | undefined> => {
+export const findChannel = async (env: Env, project: Project, kind: ChannelKind): Promise<string | undefined> => {
 	const configured = env[channelEnvVar(project, kind)];
 	if (configured) return configured;
 	if (!project.venture) return undefined;
-	return findGuildChannel(env, VENTURES[project.venture].guildId, channelName(project, kind), CHANNEL_CATEGORY[kind], create);
+	return findGuildChannel(env, VENTURES[project.venture].guildId, channelName(project, kind));
 };
 
 /** The ideaSquared server's #all-<kind> channel, which gets a copy of every project's posts of that kind. */
-export const findOverviewChannel = async (env: Env, kind: OverviewKind, create = false): Promise<string | undefined> =>
-	env[overviewEnvVar(kind)] ??
-	findGuildChannel(env, VENTURES[OVERVIEW_VENTURE].guildId, overviewChannelName(kind), OVERVIEW_CATEGORY, create);
+export const findOverviewChannel = async (env: Env, kind: OverviewKind): Promise<string | undefined> =>
+	env[overviewEnvVar(kind)] ?? findGuildChannel(env, VENTURES[OVERVIEW_VENTURE].guildId, overviewChannelName(kind));
 
-const findGuildChannel = async (
-	env: Env,
-	guildId: string,
-	name: string,
-	categoryName: string,
-	create: boolean,
-): Promise<string | undefined> => {
+const findGuildChannel = async (env: Env, guildId: string, name: string): Promise<string | undefined> => {
 	const token = env.DISCORD_BOT_TOKEN;
 	if (!token) return undefined;
 	const kv = (env as unknown as KVBindings).BOT_STATE;
 	const cached = await kv?.get(cacheKey(guildId, name));
 	if (cached) return cached;
-
 	const channels = await discord<GuildChannel[]>(token, `/guilds/${guildId}/channels`);
-	let channel = channels.find((c) => c.type === GUILD_TEXT && c.name === name);
-	if (!channel && create) {
-		const category = channels.find((c) => c.type === GUILD_CATEGORY && c.name.toLowerCase() === categoryName.toLowerCase());
-		// Without its category the channel's permissions are unknown (a private channel could come out public).
-		if (!category) return undefined;
-		channel = await discord<GuildChannel>(token, `/guilds/${guildId}/channels`, 'POST', {
-			name,
-			type: GUILD_TEXT,
-			parent_id: category.id,
-			permission_overwrites: category.permission_overwrites ?? [],
-		});
+	const channel = channels.find((c) => c.type === GUILD_TEXT && c.name === name);
+	if (channel) await kv?.put(cacheKey(guildId, name), channel.id, { expirationTtl: CACHE_TTL_SECONDS });
+	return channel?.id;
+};
+
+/** Every channel the bot needs, per venture server: each project's four, and the overview channels in ideaSquared's. */
+const wantedChannels = (env: Env): Map<string, { name: string; category: string }[]> => {
+	const wanted = new Map<string, { name: string; category: string }[]>();
+	const add = (venture: string, name: string, category: string) => {
+		const list = wanted.get(venture) ?? [];
+		list.push({ name, category });
+		wanted.set(venture, list);
+	};
+	for (const project of Object.values(PROJECTS)) {
+		if (!project.venture) continue;
+		for (const kind of CHANNEL_KINDS) {
+			if (!env[channelEnvVar(project, kind)]) add(project.venture, channelName(project, kind), CHANNEL_CATEGORY[kind]);
+		}
 	}
-	if (!channel) return undefined;
-	await kv?.put(cacheKey(guildId, name), channel.id, { expirationTtl: CACHE_TTL_SECONDS });
-	return channel.id;
+	for (const kind of OVERVIEW_KINDS) {
+		if (!env[overviewEnvVar(kind)]) add(OVERVIEW_VENTURE, overviewChannelName(kind), OVERVIEW_CATEGORY);
+	}
+	return wanted;
+};
+
+/**
+ * Creates any missing channel in its category, copying the category's permissions, and caches every channel's ID.
+ * Runs from the cron, one run at a time, so two events can never create the same channel twice. Returns what could
+ * not be set up, for #bot-logs.
+ */
+export const ensureChannels = async (env: Env): Promise<string[]> => {
+	const token = env.DISCORD_BOT_TOKEN;
+	if (!token) return [];
+	const kv = (env as unknown as KVBindings).BOT_STATE;
+	const problems: string[] = [];
+	for (const [venture, wanted] of wantedChannels(env)) {
+		const { guildId, name: server } = VENTURES[venture];
+		try {
+			const channels = await discord<GuildChannel[]>(token, `/guilds/${guildId}/channels`);
+			for (const { name, category: categoryName } of wanted) {
+				let channel = channels.find((c) => c.type === GUILD_TEXT && c.name === name);
+				if (!channel) {
+					const category = channels.find((c) => c.type === GUILD_CATEGORY && c.name.toLowerCase() === categoryName.toLowerCase());
+					// Without its category the channel's permissions are unknown (a private channel could come out public).
+					if (!category) {
+						problems.push(`#${name}: no ${categoryName} category the bot can see in the ${server} server`);
+						continue;
+					}
+					channel = await discord<GuildChannel>(token, `/guilds/${guildId}/channels`, 'POST', {
+						name,
+						type: GUILD_TEXT,
+						parent_id: category.id,
+						permission_overwrites: category.permission_overwrites ?? [],
+					});
+					channels.push(channel);
+				}
+				const key = cacheKey(guildId, name);
+				if (kv && (await kv.get(key)) !== channel.id) await kv.put(key, channel.id, { expirationTtl: CACHE_TTL_SECONDS });
+			}
+		} catch (error) {
+			problems.push(`${server} server: ${error instanceof DiscordError ? `HTTP ${error.status}` : 'request failed'}`);
+		}
+	}
+	return problems;
 };

@@ -30,6 +30,14 @@ const send = async (event: string, payload: unknown, e: Record<string, string> =
 	);
 };
 
+// Runs the 5-minute cron, which creates missing channels, and waits for its work to finish.
+const runCron = async (e: Record<string, string> = env) => {
+	const work: Promise<unknown>[] = [];
+	const ctx = { waitUntil: (p: Promise<unknown>) => work.push(p) } as unknown as ExecutionContext;
+	await worker.scheduled({ cron: '*/5 * * * *' } as ScheduledController, e, ctx);
+	await Promise.all(work);
+};
+
 const base = { repository: { name: 'repo' }, sender: { login: 'user' } };
 const pr = { ...base, action: 'opened', pull_request: { number: 1, title: 'T', html_url: 'u', state: 'open' } };
 
@@ -85,20 +93,40 @@ describe('venture channels', () => {
 		expect(created()).toHaveLength(0);
 	});
 
-	it('creates missing channels on the ping, in their categories with their permissions', async () => {
-		expect((await send('ping', { zen: 'z', hook_id: 1, ...base })).status).toBe(200);
+	it('the cron creates missing channels in their categories with their permissions, no ping needed', async () => {
+		await runCron();
 		expect(created().map((c) => c.body)).toEqual([
 			{ name: 'muck-in-github', type: 0, parent_id: 'dev-cat', permission_overwrites: privateOverwrites },
 			{ name: 'muck-in-releases', type: 0, parent_id: 'info-cat', permission_overwrites: [] },
 			{ name: 'muck-in-deployments', type: 0, parent_id: 'dev-cat', permission_overwrites: privateOverwrites },
 			{ name: 'muck-in-alerts', type: 0, parent_id: 'dev-cat', permission_overwrites: privateOverwrites },
 		]);
-		expect(postedTo()).toEqual(['new-muck-in-github']);
-		expect(createdIn(PARENT).map((c) => [c.body.name, c.body.parent_id])).toEqual([
+		// The ideaSquared server's projects (no Info category there, so no -releases) and its overview channels
+		const parentCreated = createdIn(PARENT).map((c) => c.body.name);
+		expect(parentCreated).toContain('ideasquared-deployments');
+		expect(parentCreated).not.toContain('ads-releases');
+		expect(
+			createdIn(PARENT)
+				.filter((c) => c.body.name.startsWith('all-'))
+				.map((c) => [c.body.name, c.body.parent_id]),
+		).toEqual([
 			['all-releases', 'parent-dev'],
 			['all-deployments', 'parent-dev'],
 			['all-alerts', 'parent-dev'],
 		]);
+		expect(postBody('logs-id').content).toContain('#ads-releases: no Info category the bot can see in the ideaSquared server');
+
+		// The next run finds them all and creates nothing more.
+		const before = createdIn(GUILD).length + createdIn(PARENT).length;
+		await runCron();
+		expect(createdIn(GUILD).length + createdIn(PARENT).length).toBe(before);
+	});
+
+	it('the ping only announces, it creates nothing', async () => {
+		guildChannels.push({ id: 'mi-github', name: 'muck-in-github', type: 0 });
+		expect((await send('ping', { zen: 'z', hook_id: 1, ...base })).status).toBe(200);
+		expect(postedTo()).toEqual(['mi-github']);
+		expect(calls().some((c) => c.method === 'POST' && c.url.includes('/guilds/'))).toBe(false);
 	});
 
 	it('does not create channels for other events, and reports the missing channel', async () => {
@@ -110,8 +138,20 @@ describe('venture channels', () => {
 
 	it('creates nothing when the category is missing, so a private channel cannot come out public', async () => {
 		guildChannels = [info];
-		expect((await send('ping', { zen: 'z', hook_id: 1, ...base })).status).toBe(500);
+		await runCron();
 		expect(created().map((c) => c.body.name)).toEqual(['muck-in-releases']);
+		expect(postBody('logs-id').content).toContain('#muck-in-github: no Dev category the bot can see in the Wellyboot Games server');
+	});
+
+	it('reports a server the bot cannot read by status only', async () => {
+		fetchMock.mockImplementation(async (url: string) =>
+			url.includes(`/guilds/${GUILD}/`)
+				? new Response('secret body', { status: 403 })
+				: Response.json(url.includes('/guilds/') ? parentChannels : {}),
+		);
+		await runCron();
+		expect(postBody('logs-id').content).toContain('Wellyboot Games server: HTTP 403');
+		expect(postBody('logs-id').content).not.toContain('secret body');
 	});
 
 	it('posts deploys to the deployments channel once it exists', async () => {
@@ -121,7 +161,7 @@ describe('venture channels', () => {
 		expect(postedTo()[0]).toBe('mi-deployments');
 	});
 
-	it('falls back to the github channel until the deployments channel exists, and says how to create it', async () => {
+	it('falls back to the github channel until the deployments channel exists, and says it will be created', async () => {
 		guildChannels.push({ id: 'mi-github', name: 'muck-in-github', type: 0 });
 		const deploy = { ...base, action: 'created', deployment: { sha: 'abcdef1' }, deployment_status: { state: 'success' } };
 		expect((await send('deployment_status', deploy)).status).toBe(200);
@@ -129,7 +169,7 @@ describe('venture channels', () => {
 		expect(created()).toHaveLength(0);
 		const report = calls().find((c) => c.url.includes('/channels/logs-id/'));
 		expect(report?.body.content).toContain('#muck-in-deployments');
-		expect(report?.body.content).toContain('Redeliver');
+		expect(report?.body.content).toContain('every 5 minutes');
 	});
 
 	it('uses the env var over the lookup when one is set', async () => {
@@ -178,7 +218,7 @@ describe('ideaSquared overview channels', () => {
 		expect(calls().some((c) => c.url.includes(`/guilds/${PARENT}/`))).toBe(false);
 	});
 
-	it('still answers 200 when the overview channel is missing, and says how to create it', async () => {
+	it('still answers 200 when the overview channel is missing, and says it will be created', async () => {
 		guildChannels.push({ id: 'mi-deployments', name: 'muck-in-deployments', type: 0 });
 		const deploy = { ...base, action: 'created', deployment: { sha: 'abcdef1' }, deployment_status: { state: 'success' } };
 		expect((await send('deployment_status', deploy)).status).toBe(200);

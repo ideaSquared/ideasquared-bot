@@ -1,8 +1,8 @@
 // Project + channel routing. Adding a project = one entry in PROJECTS plus its webhook secret.
 //
 // Each project belongs to a venture (a Discord server, see VENTURES) and finds its channels there by name:
-// #<key>-github, -releases, -deployments and -alerts, e.g. #muck-in-github. The GitHub ping creates any that are
-// missing (see channels.ts).
+// #<key>-github, -releases, -deployments and -alerts, e.g. #muck-in-github. The cron creates any that are
+// missing within 5 minutes (see channels.ts).
 //
 // Env vars (naming is the same for every project):
 //   DISCORD_BOT_TOKEN                      secret, shared (the bot's identity)
@@ -15,6 +15,7 @@
 // github: PRs, issues and pings (private) · releases: published releases (public)
 // deployments: deploy reports and results (private) · alerts: operational alerts (private)
 export type ChannelKind = 'github' | 'releases' | 'deployments' | 'alerts';
+export const CHANNEL_KINDS: ChannelKind[] = ['github', 'releases', 'deployments', 'alerts'];
 
 // Until a project's deployments or alerts channel exists, what would go there is posted to its github channel.
 // The parent company's server gets a copy of every project's releases, deploys and alerts, in #all-<kind>.
@@ -128,3 +129,5 @@ export const DOMAIN_ALERTS_ENV_VAR = 'DISCORD_CHANNEL_DOMAIN_ALERTS';
 export const GITHUB_STATUS_ENV_VAR = 'DISCORD_CHANNEL_GITHUB_STATUS';
 export const DOMAIN_CRON = '*/30 * * * *';
 export const GITHUB_STATUS_CRON = '*/5 * * * *';
+// The same cron also creates any missing project or overview channel
+export const CHANNEL_SETUP_CRON = GITHUB_STATUS_CRON;
