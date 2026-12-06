@@ -43,9 +43,10 @@ const pr = { ...base, action: 'opened', pull_request: { number: 1, title: 'T', h
 
 const privateOverwrites = [{ id: GUILD, type: 0, allow: '0', deny: '1024' }];
 const dev = { id: 'dev-cat', name: 'Dev', type: 4, permission_overwrites: privateOverwrites };
-const info = { id: 'info-cat', name: 'Info', type: 4, permission_overwrites: [] };
+const publicOverwrites = [{ id: GUILD, type: 0, allow: '0', deny: '2048' }];
+const info = { id: 'info-cat', name: 'Info', type: 4, permission_overwrites: publicOverwrites };
 
-type Channel = { id: string; name: string; type: number; permission_overwrites?: unknown[] };
+type Channel = { id: string; name: string; type: number; parent_id?: string; permission_overwrites?: unknown[] };
 let guildChannels: Channel[];
 let parentChannels: Channel[];
 const parentDev = { id: 'parent-dev', name: 'dev', type: 4, permission_overwrites: [{ id: PARENT, type: 0, allow: '0', deny: '1024' }] };
@@ -63,6 +64,7 @@ const postedTo = () =>
 		.map((c) => c.url.split('/channels/')[1].split('/')[0]);
 const createdIn = (guild: string) => calls().filter((c) => c.method === 'POST' && c.url.endsWith(`/guilds/${guild}/channels`));
 const created = () => createdIn(GUILD);
+const moves = () => calls().filter((c) => c.method === 'PATCH');
 const postBody = (channel: string) => calls().find((c) => c.url.includes(`/channels/${channel}/messages`))?.body;
 
 beforeEach(() => {
@@ -73,8 +75,14 @@ beforeEach(() => {
 		if (guild) {
 			const channels = guild === GUILD ? guildChannels : parentChannels;
 			if (init?.method === 'POST') {
-				const req = JSON.parse(String(init.body)) as { name: string };
-				const channel = { id: `new-${req.name}`, name: req.name, type: 0 };
+				const req = JSON.parse(String(init.body)) as Channel;
+				const channel = {
+					id: `new-${req.name}`,
+					name: req.name,
+					type: req.type,
+					parent_id: req.parent_id,
+					permission_overwrites: req.permission_overwrites,
+				};
 				channels.push(channel);
 				return Response.json(channel);
 			}
@@ -97,11 +105,13 @@ describe('venture channels', () => {
 		await runCron();
 		expect(created().map((c) => c.body)).toEqual([
 			{ name: 'muck-in-github', type: 0, parent_id: 'dev-cat', permission_overwrites: privateOverwrites },
-			{ name: 'muck-in-releases', type: 0, parent_id: 'info-cat', permission_overwrites: [] },
+			// The template has no Releases category, so it is made with the Info category's permissions
+			{ name: 'Releases', type: 4, permission_overwrites: publicOverwrites },
+			{ name: 'muck-in-releases', type: 0, parent_id: 'new-Releases', permission_overwrites: publicOverwrites },
 			{ name: 'muck-in-deployments', type: 0, parent_id: 'dev-cat', permission_overwrites: privateOverwrites },
 			{ name: 'muck-in-alerts', type: 0, parent_id: 'dev-cat', permission_overwrites: privateOverwrites },
 		]);
-		// The ideaSquared server's projects (no Info category there, so no -releases) and its overview channels
+		// The ideaSquared server's projects (no Releases or Info category there, so no -releases) and its overview channels
 		const parentCreated = createdIn(PARENT).map((c) => c.body.name);
 		expect(parentCreated).toContain('ideasquared-deployments');
 		expect(parentCreated).not.toContain('gaminginit-releases');
@@ -116,12 +126,29 @@ describe('venture channels', () => {
 			['all-deployments', 'parent-dev'],
 			['all-alerts', 'parent-dev'],
 		]);
-		expect(postBody('logs-id').content).toContain('#gaminginit-releases: no Info category the bot can see in the ideaSquared server');
+		expect(postBody('logs-id').content).toContain(
+			'#gaminginit-releases: no Releases category (or Info category to make it from) the bot can see in the ideaSquared server',
+		);
 
-		// The next run finds them all and creates nothing more.
+		// The next run finds them all and creates or moves nothing more.
 		const before = createdIn(GUILD).length + createdIn(PARENT).length;
 		await runCron();
 		expect(createdIn(GUILD).length + createdIn(PARENT).length).toBe(before);
+		expect(moves()).toHaveLength(0);
+	});
+
+	it('moves an existing -releases channel into the Releases category, syncing its permissions', async () => {
+		guildChannels.push(
+			{ id: 'rel-cat', name: 'Releases', type: 4, permission_overwrites: publicOverwrites },
+			{ id: 'mi-releases', name: 'muck-in-releases', type: 0, parent_id: 'info-cat' },
+			{ id: 'mi-github', name: 'muck-in-github', type: 0, parent_id: 'somewhere-else' },
+		);
+		await runCron();
+		expect(moves().map((c) => [c.url.split('/channels/')[1], c.body])).toEqual([
+			['mi-releases', { parent_id: 'rel-cat', lock_permissions: true }],
+		]);
+		// The Releases category already exists, so none is made; the github channel stays where it was put
+		expect(created().map((c) => c.body.name)).not.toContain('Releases');
 	});
 
 	it('the ping only announces, it creates nothing', async () => {
@@ -141,7 +168,7 @@ describe('venture channels', () => {
 	it('creates nothing when the category is missing, so a private channel cannot come out public', async () => {
 		guildChannels = [info];
 		await runCron();
-		expect(created().map((c) => c.body.name)).toEqual(['muck-in-releases']);
+		expect(created().map((c) => c.body.name)).toEqual(['Releases', 'muck-in-releases']);
 		expect(postBody('logs-id').content).toContain('#muck-in-github: no Dev category the bot can see in the Wellyboot Games server');
 	});
 

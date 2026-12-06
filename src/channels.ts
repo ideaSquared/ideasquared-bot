@@ -25,13 +25,18 @@ const GUILD_TEXT = 0;
 const GUILD_CATEGORY = 4;
 
 // The category a missing channel is created in. Its permissions are copied, so the private kinds go in the
-// template's private Dev category and `releases` in the public Info category.
+// template's private Dev category and `releases` in its own public Releases category.
 export const CHANNEL_CATEGORY: Record<ChannelKind, string> = {
 	github: 'Dev',
-	releases: 'Info',
+	releases: 'Releases',
 	deployments: 'Dev',
 	alerts: 'Dev',
 };
+
+// The template has no Releases category, so the bot creates one with the public Info category's permissions, and moves
+// every -releases channel into it (including ones made before it existed), syncing the channel to its permissions.
+const CATEGORY_TEMPLATE: Partial<Record<string, string>> = { Releases: 'Info' };
+const KEEP_IN_CATEGORY: ReadonlySet<ChannelKind> = new Set(['releases']);
 
 // The overview channels are internal, so they go in the ideaSquared server's private Dev category.
 const OVERVIEW_CATEGORY = 'Dev';
@@ -91,30 +96,44 @@ const findGuildChannel = async (env: Env, guildId: string, name: string): Promis
 	return channel?.id;
 };
 
+interface WantedChannel {
+	name: string;
+	category: string;
+	/** Move the channel into its category if it is anywhere else. */
+	keepInCategory: boolean;
+}
+
 /** Every channel the bot needs, per venture server: each project's four, and the overview channels in ideaSquared's. */
-const wantedChannels = (env: Env): Map<string, { name: string; category: string }[]> => {
-	const wanted = new Map<string, { name: string; category: string }[]>();
-	const add = (venture: string, name: string, category: string) => {
+const wantedChannels = (env: Env): Map<string, WantedChannel[]> => {
+	const wanted = new Map<string, WantedChannel[]>();
+	const add = (venture: string, channel: WantedChannel) => {
 		const list = wanted.get(venture) ?? [];
-		list.push({ name, category });
+		list.push(channel);
 		wanted.set(venture, list);
 	};
 	for (const project of Object.values(PROJECTS)) {
 		if (!project.venture) continue;
 		for (const kind of CHANNEL_KINDS) {
-			if (!env[channelEnvVar(project, kind)]) add(project.venture, channelName(project, kind), CHANNEL_CATEGORY[kind]);
+			if (env[channelEnvVar(project, kind)]) continue;
+			add(project.venture, {
+				name: channelName(project, kind),
+				category: CHANNEL_CATEGORY[kind],
+				keepInCategory: KEEP_IN_CATEGORY.has(kind),
+			});
 		}
 	}
 	for (const kind of OVERVIEW_KINDS) {
-		if (!env[overviewEnvVar(kind)]) add(OVERVIEW_VENTURE, overviewChannelName(kind), OVERVIEW_CATEGORY);
+		if (!env[overviewEnvVar(kind)])
+			add(OVERVIEW_VENTURE, { name: overviewChannelName(kind), category: OVERVIEW_CATEGORY, keepInCategory: false });
 	}
 	return wanted;
 };
 
 /**
  * Creates any missing channel in its category, copying the category's permissions, and caches every channel's ID.
- * Runs from the cron, one run at a time, so two events can never create the same channel twice. Returns what could
- * not be set up, for #bot-logs.
+ * Creates a missing Releases category from Info's permissions and moves -releases channels into it. Runs from the
+ * cron, one run at a time, so two events can never create the same channel twice. Returns what could not be set up,
+ * for #bot-logs.
  */
 export const ensureChannels = async (env: Env): Promise<string[]> => {
 	const token = env.DISCORD_BOT_TOKEN;
@@ -125,13 +144,37 @@ export const ensureChannels = async (env: Env): Promise<string[]> => {
 		const { guildId, name: server } = VENTURES[venture];
 		try {
 			const channels = await discord<GuildChannel[]>(token, `/guilds/${guildId}/channels`);
-			for (const { name, category: categoryName } of wanted) {
+			const findCategory = (name: string) => channels.find((c) => c.type === GUILD_CATEGORY && c.name.toLowerCase() === name.toLowerCase());
+			const categoryFor = async (name: string): Promise<GuildChannel | undefined> => {
+				const found = findCategory(name);
+				const templateName = CATEGORY_TEMPLATE[name];
+				const template = templateName ? findCategory(templateName) : undefined;
+				if (found || !template) return found;
+				const created = await discord<GuildChannel>(token, `/guilds/${guildId}/channels`, 'POST', {
+					name,
+					type: GUILD_CATEGORY,
+					permission_overwrites: template.permission_overwrites ?? [],
+				});
+				channels.push(created);
+				return created;
+			};
+			for (const { name, category: categoryName, keepInCategory } of wanted) {
 				let channel = channels.find((c) => c.type === GUILD_TEXT && c.name === name);
+				if (channel && keepInCategory) {
+					const category = await categoryFor(categoryName);
+					if (category && channel.parent_id !== category.id) {
+						await discord(token, `/channels/${channel.id}`, 'PATCH', { parent_id: category.id, lock_permissions: true });
+						channel.parent_id = category.id;
+					}
+				}
 				if (!channel) {
-					const category = channels.find((c) => c.type === GUILD_CATEGORY && c.name.toLowerCase() === categoryName.toLowerCase());
+					const category = await categoryFor(categoryName);
 					// Without its category the channel's permissions are unknown (a private channel could come out public).
 					if (!category) {
-						problems.push(`#${name}: no ${categoryName} category the bot can see in the ${server} server`);
+						const template = CATEGORY_TEMPLATE[categoryName];
+						problems.push(
+							`#${name}: no ${categoryName} category${template ? ` (or ${template} category to make it from)` : ''} the bot can see in the ${server} server`,
+						);
 						continue;
 					}
 					channel = await discord<GuildChannel>(token, `/guilds/${guildId}/channels`, 'POST', {
