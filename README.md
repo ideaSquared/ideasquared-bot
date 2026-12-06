@@ -62,8 +62,9 @@ the shared channels (`#bot-logs`, `#ship-status`, `#github-status`, domain alert
 Every project names its venture (`venture` in `PROJECTS`, server ID in `VENTURES`, both in `src/config.ts`), so it
 needs no channel IDs. The bot finds `#<key>-github`, `-releases`, `-deployments` and `-alerts` (e.g. `#ads-github`,
 `#muck-in-alerts`; underscores in the key become hyphens) by name in the venture's server. Every 5 minutes the cron
-creates any that are missing, with no webhook or ping needed: `-releases` in the **Info** category and the rest in the
-**Dev** category, copying the category's permissions. It also recreates a deleted channel and keeps the IDs cached in
+creates any that are missing, with no webhook or ping needed: `-releases` in the **Releases** category and the rest in
+the **Dev** category, copying the category's permissions. The template has no Releases category, so the bot makes one
+with the **Info** category's permissions, and moves every `-releases` channel into it (syncing its permissions). It also recreates a deleted channel and keeps the IDs cached in
 `BOT_STATE`. Without the category the channel is not created, and `#bot-logs` says what is missing. A
 `DISCORD_CHANNEL_<KEY>_<KIND>` env var, if set, still wins over the lookup.
 
