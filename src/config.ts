@@ -1,8 +1,12 @@
-// Project + channel routing. Adding a project = one entry in PROJECTS plus its env vars.
+// Project + channel routing. Adding a project = one entry in PROJECTS plus its webhook secret.
+//
+// A project in a venture (its own Discord server, see VENTURES) finds its channels by name: #<key>-github and
+// #<key>-releases, e.g. #wellyboot-github. The GitHub ping creates them if they are missing (see channels.ts).
+// Projects without a venture use channel ID env vars.
 //
 // Env vars (naming is the same for every project):
 //   DISCORD_BOT_TOKEN                      secret, shared (the bot's identity)
-//   DISCORD_CHANNEL_<PROJECT>_<KIND>       channel ID, e.g. DISCORD_CHANNEL_ADS_GITHUB
+//   DISCORD_CHANNEL_<PROJECT>_<KIND>       channel ID, e.g. DISCORD_CHANNEL_ADS_GITHUB; overrides the lookup by name
 //   DISCORD_CHANNEL_BOT_LOGS               channel ID for bot errors / unrouted events
 //   GITHUB_WEBHOOK_SECRET_<PROJECT>        secret, scoped to the project (e.g. GITHUB_WEBHOOK_SECRET_ADS)
 //
@@ -17,7 +21,22 @@ export interface Project {
 	name: string;
 	/** GitHub repository ("owner/name") that an alert's runbook path is linked into */
 	repo?: string;
+	/** Key of VENTURES: the Discord server whose channels this project posts to, found by name */
+	venture?: string;
 }
+
+export interface Venture {
+	/** Display name used in messages */
+	name: string;
+	/** Discord server (guild) ID. The bot must be in the server, created from the venture template. */
+	guildId: string;
+}
+
+// One Discord server per venture. The ideaSquared server (no entry here) keeps the shared channels:
+// #bot-logs, #ship-status, #github-status, domain alerts, and the older projects' channels.
+export const VENTURES: Record<string, Venture> = {
+	wellyboot: { name: 'Wellyboot Games', guildId: '1579228949731479734' },
+};
 
 export const PROJECTS: Record<string, Project> = {
 	ads: { key: 'ADS', name: 'AdoptDontShop', repo: 'ideaSquared/adopt-dont-shop' },
@@ -25,6 +44,7 @@ export const PROJECTS: Record<string, Project> = {
 	creatrgrid: { key: 'CREATRGRID', name: 'CreatrGrid' },
 	gaminginit: { key: 'GAMINGINIT', name: 'GamingInit' },
 	ideasquared: { key: 'IDEASQUARED', name: 'ideaSquared' },
+	wellyboot: { key: 'WELLYBOOT', name: 'Wellyboot Games', venture: 'wellyboot' },
 };
 
 export type GitHubEventType =
@@ -65,6 +85,9 @@ export interface Env {
 }
 
 export const channelEnvVar = (project: Project, kind: ChannelKind): string => `DISCORD_CHANNEL_${project.key}_${kind.toUpperCase()}`;
+
+// A venture project's channel name, e.g. wellyboot-github
+export const channelName = (project: Project, kind: ChannelKind): string => `${project.key.toLowerCase()}-${kind}`;
 
 export const secretEnvVar = (project: Project): string => `GITHUB_WEBHOOK_SECRET_${project.key}`;
 

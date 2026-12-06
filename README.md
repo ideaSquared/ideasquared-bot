@@ -12,6 +12,7 @@ One GitHub webhook per project, pointing at `https://<worker>/<project>`:
 | `/pairflix`   | Pairflix                                                              |
 | `/creatrgrid` | CreatrGrid                                                            |
 | `/gaminginit` | GamingInit (`gaminginit` + `gaminginit-bot` repos share this webhook) |
+| `/wellyboot`  | Wellyboot Games (its own Discord server, see [Ventures](#ventures))   |
 
 Events → channels (see `src/config.ts`):
 
@@ -21,6 +22,28 @@ Events → channels (see `src/config.ts`):
 | `release` (published)                                               | `<project>-releases` (public) + `<project>-github` |
 | `deployment_status` (success / failure / error)                     | `<project>-github`                                 |
 | `check_run` (completed, Cloudflare Workers Builds only)             | `<project>-github`                                 |
+
+## Ventures
+
+Each venture has its own Discord server, made from the venture server template. The ideaSquared server keeps the
+shared channels (`#bot-logs`, `#ship-status`, `#github-status`, domain alerts) and the older projects' channels.
+
+A project in a venture (`venture` in `PROJECTS`, server ID in `VENTURES`, both in `src/config.ts`) needs no channel
+IDs. The bot finds `#<key>-github` and `#<key>-releases` (e.g. `#wellyboot-github`) by name in the venture's server
+and caches the IDs in `BOT_STATE` for an hour. When GitHub pings a new webhook, the bot creates any of the two that are
+missing: `-github` in the **Dev** category and `-releases` in the **Info** category, copying the category's
+permissions. Without the category the channel is not created, and `#bot-logs` says what is missing. A
+`DISCORD_CHANNEL_<KEY>_<KIND>` env var, if set, still wins over the lookup.
+
+The bot needs **View Channel** and **Manage Channels** in the venture server, plus the permissions below for posting.
+
+New venture:
+
+1. Create the server from the template link, invite the bot, give it the `Bots` role.
+2. Add the server ID to `VENTURES` and the project to `PROJECTS` with `venture` set.
+3. `wrangler secret put GITHUB_WEBHOOK_SECRET_<KEY>`, then add the GitHub webhook pointing at `/<key>`.
+
+New project in an existing venture: steps 2 and 3 only.
 
 Deployments: subscribe the webhook to **Deployment statuses** if the repo deploys via a GitHub Actions job with an `environment`, or **Check runs** if it deploys via Cloudflare Workers Builds.
 
