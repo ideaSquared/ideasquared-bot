@@ -58,7 +58,8 @@ describe('ideaSquared bot', () => {
 	it('answers GET /health so deploys can check the Worker is up', async () => {
 		const res = await worker.fetch(new Request('http://example.com/health', { method: 'GET' }), env);
 		expect(res.status).toBe(200);
-		expect(await res.text()).toBe('ok');
+		expect(res.headers.get('content-type')).toContain('application/json');
+		expect(await res.json()).toEqual({ status: 'ok' });
 		expect(fetchMock).not.toHaveBeenCalled();
 	});
 
