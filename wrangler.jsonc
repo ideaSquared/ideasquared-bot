@@ -21,6 +21,7 @@
 		"DISCORD_CHANNEL_DOMAIN_ALERTS": "1568741669954654338",
 	},
 	"observability": {
+		"enabled": true,
 		"logs": {
 			"enabled": true,
 			"head_sampling_rate": 1,
