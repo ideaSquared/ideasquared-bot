@@ -502,7 +502,7 @@ export default {
 const handleRequest = async (request: Request, env: Env): Promise<Response> => {
 	// Health check for deploys (ideaSquared/shipper polls it and rolls back if it never answers)
 	if (request.method === 'GET' && new URL(request.url).pathname === '/health') {
-		return new Response('ok', { status: 200 });
+		return Response.json({ status: 'ok' });
 	}
 
 	if (request.method !== 'POST') {
