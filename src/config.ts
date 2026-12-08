@@ -68,6 +68,7 @@ export const PROJECTS: Record<string, Project> = {
 	gaminginit: { key: 'GAMINGINIT', name: 'GamingInit', venture: 'ideasquared' },
 	ideasquared: { key: 'IDEASQUARED', name: 'ideaSquared', venture: 'ideasquared' },
 	'muck-in': { key: 'MUCK_IN', name: 'Muck In', venture: 'wellyboot' },
+	'the-black-tower': { key: 'THE_BLACK_TOWER', name: 'The Black Tower', venture: 'wellyboot' },
 };
 
 export type GitHubEventType =

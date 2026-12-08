@@ -110,6 +110,11 @@ describe('venture channels', () => {
 			{ name: 'muck-in-releases', type: 0, parent_id: 'new-Releases', permission_overwrites: publicOverwrites },
 			{ name: 'muck-in-deployments', type: 0, parent_id: 'dev-cat', permission_overwrites: privateOverwrites },
 			{ name: 'muck-in-alerts', type: 0, parent_id: 'dev-cat', permission_overwrites: privateOverwrites },
+			// Wellyboot Games' second game shares the server and the Releases category made for the first
+			{ name: 'the-black-tower-github', type: 0, parent_id: 'dev-cat', permission_overwrites: privateOverwrites },
+			{ name: 'the-black-tower-releases', type: 0, parent_id: 'new-Releases', permission_overwrites: publicOverwrites },
+			{ name: 'the-black-tower-deployments', type: 0, parent_id: 'dev-cat', permission_overwrites: privateOverwrites },
+			{ name: 'the-black-tower-alerts', type: 0, parent_id: 'dev-cat', permission_overwrites: privateOverwrites },
 		]);
 		// The ideaSquared server's projects (no Releases or Info category there, so no -releases) and its overview channels
 		const parentCreated = createdIn(PARENT).map((c) => c.body.name);
@@ -168,7 +173,7 @@ describe('venture channels', () => {
 	it('creates nothing when the category is missing, so a private channel cannot come out public', async () => {
 		guildChannels = [info];
 		await runCron();
-		expect(created().map((c) => c.body.name)).toEqual(['Releases', 'muck-in-releases']);
+		expect(created().map((c) => c.body.name)).toEqual(['Releases', 'muck-in-releases', 'the-black-tower-releases']);
 		expect(postBody('logs-id').content).toContain('#muck-in-github: no Dev category the bot can see in the Wellyboot Games server');
 	});
 

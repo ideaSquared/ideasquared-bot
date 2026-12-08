@@ -6,14 +6,15 @@ Cloudflare Worker that receives GitHub webhooks and posts them to Discord **as t
 
 One GitHub webhook per project, pointing at `https://<worker>/<project>`:
 
-| Path           | Project                                                               |
-| -------------- | --------------------------------------------------------------------- |
-| `/ads`         | AdoptDontShop                                                         |
-| `/pairflix`    | Pairflix                                                              |
-| `/creatrgrid`  | CreatrGrid                                                            |
-| `/gaminginit`  | GamingInit (`gaminginit` + `gaminginit-bot` repos share this webhook) |
-| `/ideasquared` | ideaSquared                                                           |
-| `/muck-in`     | Muck In, a Wellyboot Games game (see [Ventures](#ventures))           |
+| Path               | Project                                                               |
+| ------------------ | --------------------------------------------------------------------- |
+| `/ads`             | AdoptDontShop                                                         |
+| `/pairflix`        | Pairflix                                                              |
+| `/creatrgrid`      | CreatrGrid                                                            |
+| `/gaminginit`      | GamingInit (`gaminginit` + `gaminginit-bot` repos share this webhook) |
+| `/ideasquared`     | ideaSquared                                                           |
+| `/muck-in`         | Muck In, a Wellyboot Games game (see [Ventures](#ventures))           |
+| `/the-black-tower` | The Black Tower, a Wellyboot Games game                               |
 
 Events → channels (see `src/config.ts`):
 
@@ -53,7 +54,7 @@ template, holding the channels of its projects:
 | AdoptDontShop   | AdoptDontShop (`ads`)                                        |
 | Pairflix        | Pairflix                                                     |
 | CreatrGrid      | CreatrGrid                                                   |
-| Wellyboot Games | one project per game: Muck In                                |
+| Wellyboot Games | one project per game: Muck In, The Black Tower               |
 | ideaSquared     | GamingInit, ideaSquared (no venture server of their own yet) |
 
 The ideaSquared server gives the overview of every venture (see [ideaSquared overview](#ideasquared-overview)) and keeps
@@ -195,7 +196,7 @@ Secrets (`wrangler secret put <NAME>`):
 - `SHIP_NOTIFY_SECRET` – shared secret for shipper's deploy reports (`POST /ship`)
 - `ALERT_SECRET` – shared secret for product alerts (`POST /alert`)
 - `GLITCHTIP_WEBHOOK_SECRET_<PROJECT>` – per-project secret for GlitchTip alerts (`POST /alert/glitchtip/<project>`), set for `ADS`
-- `GITHUB_WEBHOOK_SECRET_<PROJECT>` – per-project GitHub webhook secret (`ADS`, `PAIRFLIX`, `CREATRGRID`, `GAMINGINIT`, `IDEASQUARED`, `MUCK_IN`); set the same value in that repo's webhook settings. Requests without a valid `X-Hub-Signature-256` are rejected.
+- `GITHUB_WEBHOOK_SECRET_<PROJECT>` – per-project GitHub webhook secret (`ADS`, `PAIRFLIX`, `CREATRGRID`, `GAMINGINIT`, `IDEASQUARED`, `MUCK_IN`, `THE_BLACK_TOWER`); set the same value in that repo's webhook settings. Requests without a valid `X-Hub-Signature-256` are rejected.
 
 Shared channel IDs (not secret; `wrangler.jsonc` `vars`). Project channels are found by name (see [Ventures](#ventures)); a
 `DISCORD_CHANNEL_<PROJECT>_<KIND>` var (KIND `GITHUB`, `RELEASES`, `DEPLOYMENTS` or `ALERTS`) overrides that if ever needed.
