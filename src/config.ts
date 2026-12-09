@@ -65,7 +65,6 @@ export const PROJECTS: Record<string, Project> = {
 	ads: { key: 'ADS', name: 'AdoptDontShop', repo: 'ideaSquared/adopt-dont-shop', venture: 'adoptdontshop' },
 	pairflix: { key: 'PAIRFLIX', name: 'Pairflix', venture: 'pairflix' },
 	creatrgrid: { key: 'CREATRGRID', name: 'CreatrGrid', venture: 'creatrgrid' },
-	gaminginit: { key: 'GAMINGINIT', name: 'GamingInit', venture: 'ideasquared' },
 	ideasquared: { key: 'IDEASQUARED', name: 'ideaSquared', venture: 'ideasquared' },
 	'muck-in': { key: 'MUCK_IN', name: 'Muck In', venture: 'wellyboot' },
 	'the-black-tower': { key: 'THE_BLACK_TOWER', name: 'The Black Tower', venture: 'wellyboot' },

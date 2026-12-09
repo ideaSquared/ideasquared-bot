@@ -10,9 +10,9 @@ const NEW = '505da4508a889b459857e278f1d54d451b5bb522';
 
 const report = (overrides: Partial<ShipReport> = {}): ShipReport => ({
 	version: 1,
-	project: 'gaminginit',
-	product: 'gaminginit-bot',
-	repository: 'ideaSquared/gaminginit-bot',
+	project: 'ideasquared',
+	product: 'ideasquared-website',
+	repository: 'ideaSquared/ideasquared-website',
 	environment: 'production',
 	outcome: 'shipped',
 	actor: 'octocat',
@@ -20,7 +20,7 @@ const report = (overrides: Partial<ShipReport> = {}): ShipReport => ({
 	sha: NEW,
 	previousSha: LIVE,
 	compareUrl: null,
-	runUrl: 'https://github.com/ideaSquared/gaminginit-bot/actions/runs/1',
+	runUrl: 'https://github.com/ideaSquared/ideasquared-website/actions/runs/1',
 	totalCommits: 1,
 	commits: [],
 	components: [],
@@ -29,7 +29,7 @@ const report = (overrides: Partial<ShipReport> = {}): ShipReport => ({
 });
 
 const empty: BoardState = { entries: {} };
-const liveSha = (state: BoardState) => state.entries['gaminginit-bot/production']?.live?.sha;
+const liveSha = (state: BoardState) => state.entries['ideasquared-website/production']?.live?.sha;
 
 describe('applyReport', () => {
 	it('makes a shipped commit the live one', () => {
@@ -40,7 +40,7 @@ describe('applyReport', () => {
 		const shipped = applyReport(empty, report({ sha: LIVE }));
 		expect(liveSha(applyReport(shipped, report({ outcome: 'failed' })))).toBe(LIVE);
 		expect(liveSha(applyReport(shipped, report({ outcome: 'blocked' })))).toBe(LIVE);
-		expect(applyReport(shipped, report({ outcome: 'failed' })).entries['gaminginit-bot/production']?.last.outcome).toBe('failed');
+		expect(applyReport(shipped, report({ outcome: 'failed' })).entries['ideasquared-website/production']?.last.outcome).toBe('failed');
 	});
 
 	it('shows the previous commit as live after a rollback', () => {
@@ -56,7 +56,7 @@ describe('renderBoard', () => {
 			report({ product: 'creatrgrid', repository: 'ideaSquared/creatrgrid', environment: 'staging' }),
 		].reduce(applyReport, empty);
 		const [embed] = renderBoard(state, new Date('2026-11-13T21:00:00Z')).embeds;
-		expect(embed?.fields.map((f) => f.name)).toEqual(['creatrgrid', 'gaminginit-bot']);
+		expect(embed?.fields.map((f) => f.name)).toEqual(['creatrgrid', 'ideasquared-website']);
 		const bot = embed?.fields[1]?.value ?? '';
 		expect(bot).toContain('🔴 **production** · [`ad6b1d3`]');
 		expect(bot).toContain('last attempt [failed]');
@@ -131,7 +131,7 @@ describe('POST /ship board', () => {
 	const baseEnv = {
 		DISCORD_BOT_TOKEN: 'bot-token',
 		SHIP_NOTIFY_SECRET: SECRET,
-		DISCORD_CHANNEL_GAMINGINIT_DEPLOYMENTS: 'gi-deployments-id',
+		DISCORD_CHANNEL_IDEASQUARED_DEPLOYMENTS: 'gi-deployments-id',
 		DISCORD_CHANNEL_SHIP_STATUS: 'board-id',
 		DISCORD_CHANNEL_BOT_LOGS: 'logs-id',
 		DISCORD_CHANNEL_ALL_RELEASES: 'all-releases-id',
@@ -164,9 +164,9 @@ describe('POST /ship board', () => {
 
 		await Promise.all([
 			send(env, report()),
-			send(env, report({ product: 'creatrgrid', repository: 'ideaSquared/creatrgrid', project: 'gaminginit' })),
+			send(env, report({ product: 'creatrgrid', repository: 'ideaSquared/creatrgrid', project: 'ideasquared' })),
 		]);
-		expect(Object.keys((await board.saved())?.entries ?? {}).sort()).toEqual(['creatrgrid/production', 'gaminginit-bot/production']);
+		expect(Object.keys((await board.saved())?.entries ?? {}).sort()).toEqual(['creatrgrid/production', 'ideasquared-website/production']);
 		const boardCalls = calls().filter((c) => c.url.includes('/channels/board-id/'));
 		expect(boardCalls.map((c) => c.method)).toEqual(['POST', 'PATCH']);
 	});
@@ -189,7 +189,7 @@ describe('POST /ship board', () => {
 			init.method === 'PATCH' ? new Response('bad', { status: 400 }) : new Response(JSON.stringify({ id: 'x' }), { status: 200 }),
 		);
 		expect((await send({ ...baseEnv, SHIP_BOARD: board.namespace }, report())).status).toBe(200);
-		expect((await board.saved())?.entries['gaminginit-bot/production']?.live?.sha).toBe(NEW);
+		expect((await board.saved())?.entries['ideasquared-website/production']?.live?.sha).toBe(NEW);
 		expect((await board.saved())?.messageId).toBe('board-msg');
 		expect(calls()[calls().length - 1]?.url).toBe('https://discord.com/api/v10/channels/logs-id/messages');
 	});
