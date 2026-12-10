@@ -6,7 +6,7 @@ const SECRET = 'ship-secret';
 const env = {
 	DISCORD_BOT_TOKEN: 'bot-token',
 	SHIP_NOTIFY_SECRET: SECRET,
-	DISCORD_CHANNEL_GAMINGINIT_DEPLOYMENTS: 'gi-deployments-id',
+	DISCORD_CHANNEL_IDEASQUARED_DEPLOYMENTS: 'gi-deployments-id',
 	DISCORD_CHANNEL_BOT_LOGS: 'logs-id',
 	DISCORD_CHANNEL_ALL_RELEASES: 'all-releases-id',
 	DISCORD_CHANNEL_ALL_DEPLOYMENTS: 'all-deployments-id',
@@ -15,17 +15,17 @@ const env = {
 
 const report = {
 	version: 1,
-	project: 'gaminginit',
-	product: 'gaminginit-bot',
-	repository: 'ideaSquared/gaminginit-bot',
+	project: 'ideasquared',
+	product: 'ideasquared-website',
+	repository: 'ideaSquared/ideasquared-website',
 	environment: 'production',
 	outcome: 'shipped',
 	actor: 'octocat',
 	at: '2026-11-13T20:03:30.000Z',
 	sha: '505da4508a889b459857e278f1d54d451b5bb522',
 	previousSha: 'ad6b1d3233c597721d44add45436f1cf14670121',
-	compareUrl: 'https://github.com/ideaSquared/gaminginit-bot/compare/ad6b1d3...505da45',
-	runUrl: 'https://github.com/ideaSquared/gaminginit-bot/actions/runs/1',
+	compareUrl: 'https://github.com/ideaSquared/ideasquared-website/compare/ad6b1d3...505da45',
+	runUrl: 'https://github.com/ideaSquared/ideasquared-website/actions/runs/1',
 	totalCommits: 2,
 	commits: [
 		{ sha: '505da45aaaa', message: 'ci: deploy through shipper (#197)', author: 'octocat', url: 'https://github.com/c/505' },
@@ -86,7 +86,7 @@ describe('POST /ship', () => {
 		expect(res.status).toBe(200);
 		const [{ channel, embed }] = posted();
 		expect(channel).toBe('gi-deployments-id');
-		expect(embed.title).toBe('🚀 gaminginit-bot shipped to production');
+		expect(embed.title).toBe('🚀 ideasquared-website shipped to production');
 		expect(embed.url).toBe(report.runUrl);
 		expect(embed.color).toBe(0x2eb67d);
 		expect(embed.timestamp).toBe(report.at);
@@ -107,7 +107,7 @@ describe('POST /ship', () => {
 			components: [{ name: 'bot', status: 'rolled-back', detail: '/api/stats failed 10 times. Rolled back to the previous version.' }],
 		});
 		const [{ embed }] = posted();
-		expect(embed.title).toBe('↩️ gaminginit-bot rolled back on production');
+		expect(embed.title).toBe('↩️ ideasquared-website rolled back on production');
 		expect(embed.color).toBe(0xecb22e);
 		expect(embed.fields[0].value).toContain('/api/stats failed 10 times');
 	});
@@ -124,7 +124,7 @@ describe('POST /ship', () => {
 			failures: ["check 'test' did not pass"],
 		});
 		const [{ embed }] = posted();
-		expect(embed.title).toBe('⛔ gaminginit-bot blocked from production');
+		expect(embed.title).toBe('⛔ ideasquared-website blocked from production');
 		expect(embed.description).toContain('Tried by **octocat**');
 		expect(embed.description).toContain("• check 'test' did not pass");
 	});
