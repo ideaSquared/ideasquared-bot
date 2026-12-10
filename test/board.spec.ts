@@ -64,6 +64,20 @@ describe('renderBoard', () => {
 	});
 });
 
+describe('renderBoard drift', () => {
+	const value = (...reports: ShipReport[]) => renderBoard(reports.reduce(applyReport, empty), new Date()).embeds[0]?.fields[0]?.value ?? '';
+
+	it('links a production...staging compare when the two run different commits', () => {
+		const out = value(report({ sha: LIVE }), report({ environment: 'staging', sha: NEW }));
+		expect(out).toContain(`/compare/${LIVE}...${NEW}`);
+	});
+
+	it('shows nothing when they match or only one environment exists', () => {
+		expect(value(report({ sha: LIVE }), report({ environment: 'staging', sha: LIVE }))).not.toContain('compare');
+		expect(value(report({ environment: 'staging' }))).not.toContain('compare');
+	});
+});
+
 describe('renderBoard limits', () => {
 	it('stays inside Discord embed limits with many or long-named products', () => {
 		const state = Array.from({ length: 40 }, (_, i) =>
