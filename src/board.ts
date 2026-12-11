@@ -62,6 +62,16 @@ const entryLines = (e: BoardEntry): string[] => {
 	];
 };
 
+// When production and staging run different commits, one line linking GitHub's compare view
+// (production...staging) so the gap is a click away. No API call: GitHub shows ahead/behind itself.
+const driftLines = (entries: readonly BoardEntry[]): string[] => {
+	const prod = entries.find((e) => e.environment === 'production')?.live;
+	const staging = entries.find((e) => e.environment === 'staging')?.live;
+	const repository = entries.find((e) => e.environment === 'production')?.repository;
+	if (!prod || !staging || !repository || prod.sha === staging.sha) return [];
+	return [`↕ production and staging differ · [compare](https://github.com/${repository}/compare/${prod.sha}...${staging.sha})`];
+};
+
 const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
 
 // Discord rejects an embed over 6000 characters in total or with more than 25 fields;
@@ -98,7 +108,7 @@ export const renderBoard = (state: BoardState, now: Date) => {
 				value: clip(
 					(byProduct[product] ?? [])
 						.sort((a, b) => a.environment.localeCompare(b.environment))
-						.flatMap(entryLines)
+						.flatMap((e, _i, all) => entryLines(e).concat(e === all[all.length - 1] ? driftLines(all) : []))
 						.join('\n'),
 					1024,
 				),
