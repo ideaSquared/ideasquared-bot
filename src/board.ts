@@ -64,15 +64,28 @@ const entryLines = (e: BoardEntry): string[] => {
 
 // When production and staging run different commits, one line linking GitHub's compare view
 // (production...staging) so the gap is a click away. No API call: GitHub shows ahead/behind itself.
+// Short SHAs keep the line small; GitHub resolves them in a compare URL.
 const driftLines = (entries: readonly BoardEntry[]): string[] => {
 	const prod = entries.find((e) => e.environment === 'production')?.live;
 	const staging = entries.find((e) => e.environment === 'staging')?.live;
 	const repository = entries.find((e) => e.environment === 'production')?.repository;
 	if (!prod || !staging || !repository || prod.sha === staging.sha) return [];
-	return [`↕ production and staging differ · [compare](https://github.com/${repository}/compare/${prod.sha}...${staging.sha})`];
+	return [
+		`↕ production and staging differ · [compare](https://github.com/${repository}/compare/${short(prod.sha)}...${short(staging.sha)})`,
+	];
 };
 
 const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
+
+// A field value is at most 1024 characters. The environment lines are clipped, never the drift
+// line, so its compare link is never cut in half.
+const FIELD_VALUE_MAX = 1024;
+const productValue = (entries: BoardEntry[]): string => {
+	const sorted = [...entries].sort((a, b) => a.environment.localeCompare(b.environment));
+	const body = sorted.flatMap(entryLines).join('\n');
+	const [drift] = driftLines(sorted);
+	return drift ? `${clip(body, FIELD_VALUE_MAX - drift.length - 1)}\n${drift}` : clip(body, FIELD_VALUE_MAX);
+};
 
 // Discord rejects an embed over 6000 characters in total or with more than 25 fields;
 // this leaves room for the title, description, footer and the overflow line.
@@ -105,13 +118,7 @@ export const renderBoard = (state: BoardState, now: Date) => {
 			.sort()
 			.map((product) => ({
 				name: clip(product, 256),
-				value: clip(
-					(byProduct[product] ?? [])
-						.sort((a, b) => a.environment.localeCompare(b.environment))
-						.flatMap((e, _i, all) => entryLines(e).concat(e === all[all.length - 1] ? driftLines(all) : []))
-						.join('\n'),
-					1024,
-				),
+				value: productValue(byProduct[product] ?? []),
 			})),
 	);
 	return {

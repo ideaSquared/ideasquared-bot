@@ -69,7 +69,19 @@ describe('renderBoard drift', () => {
 
 	it('links a production...staging compare when the two run different commits', () => {
 		const out = value(report({ sha: LIVE }), report({ environment: 'staging', sha: NEW }));
-		expect(out).toContain(`/compare/${LIVE}...${NEW}`);
+		expect(out).toContain(`/compare/${LIVE.slice(0, 7)}...${NEW.slice(0, 7)})`);
+	});
+
+	it('keeps the compare link whole when the field is at the 1024-character limit', () => {
+		const actor = 'a'.repeat(400);
+		const out = value(
+			report({ sha: LIVE }),
+			report({ outcome: 'failed', actor }),
+			report({ environment: 'staging', sha: NEW }),
+			report({ environment: 'staging', sha: LIVE, outcome: 'failed', actor }),
+		);
+		expect(out.length).toBeLessThanOrEqual(1024);
+		expect(out.endsWith(`/compare/${LIVE.slice(0, 7)}...${NEW.slice(0, 7)})`)).toBe(true);
 	});
 
 	it('shows nothing when they match or only one environment exists', () => {
