@@ -1,5 +1,5 @@
-// Operational alerts from ideaSquared products, posted to the project's github channel. POST /alert always pings
-// @everyone; Alertmanager alerts ping @everyone only when firing at critical severity.
+// Operational alerts from ideaSquared products, posted to the project's alerts channel. Only critical alerts ping
+// @everyone (for Alertmanager, only while firing); warnings post the same embed without a ping.
 import { z } from 'zod';
 import { Project } from './config';
 
@@ -22,9 +22,9 @@ const STYLES: Record<Alert['severity'], { emoji: string; color: number }> = {
 };
 
 export const createAlertMessage = (alert: Alert, project: Project) => ({
-	content: '@everyone',
+	...(alert.severity === 'critical' ? { content: '@everyone' } : {}),
 	// Discord ignores @everyone in content unless the message allows it.
-	allowed_mentions: { parse: ['everyone'] },
+	allowed_mentions: { parse: alert.severity === 'critical' ? ['everyone'] : [] },
 	embeds: [
 		{
 			title: `${STYLES[alert.severity].emoji} ${alert.title}`,

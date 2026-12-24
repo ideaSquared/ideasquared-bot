@@ -36,7 +36,7 @@ const send = async (payload: unknown, secret = SECRET, e: Record<string, string>
 };
 
 type Message = {
-	content: string;
+	content?: string;
 	allowed_mentions: { parse: string[] };
 	embeds: { title: string; color: number; description?: string; footer: { text: string } }[];
 };
@@ -80,10 +80,12 @@ describe('POST /alert', () => {
 		expect(message.embeds[0].footer.text).toBe('creatrgrid-api · CreatrGrid');
 	});
 
-	it('marks a warning amber and accepts an alert with only the required fields', async () => {
+	it('marks a warning amber without a ping and accepts an alert with only the required fields', async () => {
 		const res = await send({ project: 'creatrgrid', severity: 'warning', title: 'Slow syncs', extra: 'ignored' });
 		expect(res.status).toBe(200);
 		const [{ message }] = posted();
+		expect(message.content).toBeUndefined();
+		expect(message.allowed_mentions).toEqual({ parse: [] });
 		expect(message.embeds[0].title).toBe('⚠️ Slow syncs');
 		expect(message.embeds[0].color).toBe(0xecb22e);
 		expect(message.embeds[0].footer.text).toBe('CreatrGrid');
