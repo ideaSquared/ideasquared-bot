@@ -43,6 +43,23 @@ venture, each naming its project:
 PRs and issues are not copied. The channels are found by name in the ideaSquared server (or pinned with
 `DISCORD_CHANNEL_ALL_RELEASES`, `_DEPLOYMENTS`, `_ALERTS`), and the cron creates missing ones in its **Dev** category. A failed or missing copy is reported to `#bot-logs` and never fails the request.
 
+## Fin-ops
+
+The ideaSquared server has two money channels, in a **Finance** category:
+
+| Channel                  | Gets                                  |
+| ------------------------ | ------------------------------------- |
+| `#fin-ops-announcements` | posts by the bot, with an `@everyone` |
+| `#fin-ops-chat`          | conversation; the bot posts nothing   |
+
+The cron creates the category and both channels if they are missing. The category starts with the **Dev** category's
+permissions, so anyone who can see Dev can see it: tighten it in Discord before adding people who should not.
+
+On the 1st of each month at 18:40 UK time the bot posts a bookkeeping reminder for the month before. A failed post is
+reported to `#bot-logs` and retried every 5 minutes until the day ends; the month last posted is kept in `BOT_STATE`
+under `fin-ops-reminder`. To make the reminder link to the folder the files go in, set it as a secret (this repository
+is public): `pnpm exec wrangler secret put FIN_OPS_INBOX_URL`.
+
 ## Ventures
 
 ideaSquared is the parent company. Each venture under it has its own Discord server, made from the venture server
@@ -215,6 +232,7 @@ GlitchTip runs on the product's Docker network and needs outbound HTTPS to the W
 Secrets (`wrangler secret put <NAME>`):
 
 - `DISCORD_BOT_TOKEN` – shared bot token
+- `FIN_OPS_INBOX_URL` – optional, the folder the bookkeeping reminder links to; see [Fin-ops](#fin-ops)
 - `SHIP_NOTIFY_SECRET` – shared secret for shipper's deploy reports (`POST /ship`)
 - `SHIP_BREAK_GLASS_SECRET` – shared secret for `ship break-glass` (`POST /break-glass`); see [Break-glass approvals](#break-glass-approvals)
 - `ALERT_SECRET` – shared secret for product alerts (`POST /alert`)

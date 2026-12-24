@@ -2,6 +2,8 @@ import {
 	CHANNEL_KINDS,
 	ChannelKind,
 	Env,
+	FIN_OPS_KINDS,
+	FinOpsKind,
 	OVERVIEW_KINDS,
 	OVERVIEW_VENTURE,
 	OverviewKind,
@@ -10,6 +12,7 @@ import {
 	VENTURES,
 	channelEnvVar,
 	channelName,
+	finOpsChannelName,
 	overviewChannelName,
 	overviewEnvVar,
 } from './config';
@@ -35,11 +38,13 @@ export const CHANNEL_CATEGORY: Record<ChannelKind, string> = {
 
 // The template has no Releases category, so the bot creates one with the public Info category's permissions, and moves
 // every -releases channel into it (including ones made before it existed), syncing the channel to its permissions.
-const CATEGORY_TEMPLATE: Partial<Record<string, string>> = { Releases: 'Info' };
+// The Finance category is made the same way, from the private Dev category.
+const CATEGORY_TEMPLATE: Partial<Record<string, string>> = { Releases: 'Info', Finance: 'Dev' };
 const KEEP_IN_CATEGORY: ReadonlySet<ChannelKind> = new Set(['releases']);
 
 // The overview channels are internal, so they go in the ideaSquared server's private Dev category.
 const OVERVIEW_CATEGORY = 'Dev';
+const FIN_OPS_CATEGORY = 'Finance';
 
 type KVBindings = { BOT_STATE?: KVNamespace };
 
@@ -84,6 +89,10 @@ export const findChannel = async (env: Env, project: Project, kind: ChannelKind)
 export const findOverviewChannel = async (env: Env, kind: OverviewKind): Promise<string | undefined> =>
 	env[overviewEnvVar(kind)] ?? findGuildChannel(env, VENTURES[OVERVIEW_VENTURE].guildId, overviewChannelName(kind));
 
+/** The ideaSquared server's #fin-ops-<kind> channel. */
+export const findFinOpsChannel = async (env: Env, kind: FinOpsKind): Promise<string | undefined> =>
+	findGuildChannel(env, VENTURES[OVERVIEW_VENTURE].guildId, finOpsChannelName(kind));
+
 const findGuildChannel = async (env: Env, guildId: string, name: string): Promise<string | undefined> => {
 	const token = env.DISCORD_BOT_TOKEN;
 	if (!token) return undefined;
@@ -103,7 +112,7 @@ interface WantedChannel {
 	keepInCategory: boolean;
 }
 
-/** Every channel the bot needs, per venture server: each project's four, and the overview channels in ideaSquared's. */
+/** Every channel the bot needs, per venture server: each project's four, and the overview and fin-ops channels in ideaSquared's. */
 const wantedChannels = (env: Env): Map<string, WantedChannel[]> => {
 	const wanted = new Map<string, WantedChannel[]>();
 	const add = (venture: string, channel: WantedChannel) => {
@@ -126,12 +135,15 @@ const wantedChannels = (env: Env): Map<string, WantedChannel[]> => {
 		if (!env[overviewEnvVar(kind)])
 			add(OVERVIEW_VENTURE, { name: overviewChannelName(kind), category: OVERVIEW_CATEGORY, keepInCategory: false });
 	}
+	for (const kind of FIN_OPS_KINDS) {
+		add(OVERVIEW_VENTURE, { name: finOpsChannelName(kind), category: FIN_OPS_CATEGORY, keepInCategory: false });
+	}
 	return wanted;
 };
 
 /**
  * Creates any missing channel in its category, copying the category's permissions, and caches every channel's ID.
- * Creates a missing Releases category from Info's permissions and moves -releases channels into it. Runs from the
+ * Creates a missing Releases category from Info's permissions (and Finance from Dev's), and moves -releases channels into it. Runs from the
  * cron, one run at a time, so two events can never create the same channel twice. Returns what could not be set up,
  * for #bot-logs.
  */

@@ -132,6 +132,17 @@ describe('venture channels', () => {
 			['all-deployments', 'parent-dev'],
 			['all-alerts', 'parent-dev'],
 		]);
+		// The fin-ops channels go in a Finance category made with the private Dev category's permissions
+		const parentOverwrites = parentDev.permission_overwrites;
+		expect(
+			createdIn(PARENT)
+				.filter((c) => c.body.name === 'Finance' || c.body.name.startsWith('fin-ops-'))
+				.map((c) => c.body),
+		).toEqual([
+			{ name: 'Finance', type: 4, permission_overwrites: parentOverwrites },
+			{ name: 'fin-ops-announcements', type: 0, parent_id: 'new-Finance', permission_overwrites: parentOverwrites },
+			{ name: 'fin-ops-chat', type: 0, parent_id: 'new-Finance', permission_overwrites: parentOverwrites },
+		]);
 		expect(postBody('logs-id').content).toContain(
 			'#ideasquared-releases: no Releases category (or Info category to make it from) the bot can see in the ideaSquared server',
 		);

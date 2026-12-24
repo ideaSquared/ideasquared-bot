@@ -8,6 +8,7 @@ import {
 	ENABLED_EVENTS,
 	EVENT_ROUTES,
 	Env,
+	FIN_OPS_CRON,
 	GitHubEventType,
 	OVERVIEW_ROUTES,
 	OverviewKind,
@@ -42,6 +43,7 @@ import {
 import { channelHint, ensureChannels, findChannel, findOverviewChannel } from './channels';
 import { DiscordError, logToBotLogs, postToChannel } from './discord';
 import { DomainBindings, checkDomain } from './domain';
+import { FinOpsBindings, sendBookkeepingReminder } from './fin-ops';
 import { verifySignature } from './github';
 import { COMPONENT, InteractionSchema, PING, REPLY, isAdministrator, privateReply, verifyInteraction } from './interactions';
 import { log } from './log';
@@ -614,6 +616,7 @@ export default {
 		if (controller.cron === DOMAIN_CRON) ctx.waitUntil(checkDomain(env, env as unknown as DomainBindings));
 		if (controller.cron === GITHUB_STATUS_CRON) ctx.waitUntil(checkGitHubStatus(env, env as unknown as StatusBindings));
 		if (controller.cron === CHANNEL_SETUP_CRON) ctx.waitUntil(setUpChannels(env));
+		if (controller.cron === FIN_OPS_CRON) ctx.waitUntil(sendBookkeepingReminder(env, env as unknown as FinOpsBindings));
 	},
 
 	// GitHub drops the connection after 10 seconds; waitUntil lets a delivery that is still retrying finish.
