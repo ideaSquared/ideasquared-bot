@@ -73,6 +73,34 @@ private **Dev** category (Finance for fin-ops), and the cron creates any that ar
 - Responses: `200 {"ok": true}`; `400` invalid body (names the fields); `401` missing or wrong token; `502` Discord
   failed; `503` the secret is not configured or the channel does not exist yet. Failures are reported to `#bot-logs`.
 
+## Copies of social posts
+
+When a social post goes live, the publishing tool sends it to `POST /media`. The bot posts one embed (text, links to the
+post on each platform, image) to `#media-announcements` in the brand's Discord server, never with a ping. It is a separate
+channel so that the copies do not crowd an announcements channel.
+
+```json
+{
+	"id": "7f1c9a52-6f0e-4d0b-9a53-0f5a3a1c2b4d",
+	"brand": "creatrgrid",
+	"text": "at most 2000 characters",
+	"links": [{ "platform": "instagram", "url": "https://www.instagram.com/p/abc/" }],
+	"imageUrl": "optional, https only"
+}
+```
+
+- `brand` is a key of `MEDIA_VENTURES` in `src/config.ts`: `ideasquared`, `adoptdontshop`, `creatrgrid` or `wellyboot`.
+- `links` has 1 to 6 entries; `platform` is `instagram`, `facebook`, `linkedin`, `tiktok`, `youtube` or `x`. Send a post
+  only once it is public: the channel can be read by everyone who can read the server's **Info** category.
+- Requests carry `Authorization: Bearer <MEDIA_ANNOUNCE_SECRET>`.
+- `id` is the sender's UUID for the post. The same `id` is posted once (kept in `BOT_STATE` for 7 days), so retrying is safe.
+- The cron creates the channel in the **Info** category with that category's permissions. In a server without an Info
+  category it creates nothing and `#bot-logs` says so: create `#media-announcements` by hand there, and the bot finds it
+  by name. An existing channel is never moved and its permissions are never changed.
+- Responses: `200 {"ok": true}` (with `"duplicate": true` if it was posted before); `400` invalid body (names the
+  fields); `401` missing or wrong token; `502` Discord failed; `503` the secret is not configured or the channel does not
+  exist yet. Failures are reported to `#bot-logs`.
+
 ## Fin-ops
 
 The ideaSquared server has two money channels, in a **Finance** category:
@@ -267,6 +295,7 @@ Secrets (`wrangler secret put <NAME>`):
 - `SHIP_BREAK_GLASS_SECRET` – shared secret for `ship break-glass` (`POST /break-glass`); see [Break-glass approvals](#break-glass-approvals)
 - `ALERT_SECRET` – shared secret for product alerts (`POST /alert`)
 - `TASK_REPORT_SECRET` – shared secret for scheduled task reports (`POST /report`)
+- `MEDIA_ANNOUNCE_SECRET` – shared secret for copies of social posts (`POST /media`); set the same value on the sender
 - `GLITCHTIP_WEBHOOK_SECRET_<PROJECT>` – per-project secret for GlitchTip alerts (`POST /alert/glitchtip/<project>`), set for `ADS`
 - `GITHUB_WEBHOOK_SECRET_<PROJECT>` – per-project GitHub webhook secret (`ADS`, `PAIRFLIX`, `CREATRGRID`, `IDEASQUARED`, `MUCK_IN`, `THE_BLACK_TOWER`); set the same value in that repo's webhook settings. Requests without a valid `X-Hub-Signature-256` are rejected.
 
