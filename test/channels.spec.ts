@@ -132,6 +132,11 @@ describe('venture channels', () => {
 			['all-deployments', 'parent-dev'],
 			['all-alerts', 'parent-dev'],
 		]);
+		expect(
+			createdIn(PARENT)
+				.filter((c) => ['needs-you', 'task-reports', 'social-ops'].includes(c.body.name))
+				.map((c) => c.body.parent_id),
+		).toEqual(['parent-dev', 'parent-dev', 'parent-dev']);
 		// The fin-ops channels go in a Finance category made with the private Dev category's permissions
 		const parentOverwrites = parentDev.permission_overwrites;
 		expect(

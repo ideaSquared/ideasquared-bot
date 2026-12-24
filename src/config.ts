@@ -25,11 +25,17 @@ export const overviewChannelName = (kind: OverviewKind): string => `all-${kind}`
 // Optional: pins an overview channel by ID instead of finding it by name
 export const overviewEnvVar = (kind: OverviewKind): string => `DISCORD_CHANNEL_ALL_${kind.toUpperCase()}`;
 
-// Money channels for the whole studio, in the ideaSquared server: #fin-ops-announcements (posts by the bot) and
-// #fin-ops-chat (for people)
-export type FinOpsKind = 'announcements' | 'chat';
-export const FIN_OPS_KINDS: FinOpsKind[] = ['announcements', 'chat'];
-export const finOpsChannelName = (kind: FinOpsKind): string => `fin-ops-${kind}`;
+// Channels for running the studio, in the ideaSquared server, each with the private category it is created in.
+// needs-you, task-reports, social-ops: reports from scheduled tasks (reports.ts)
+// fin-ops-announcements: money posts by the bot · fin-ops-chat: for people
+export type StudioChannel = 'needs-you' | 'task-reports' | 'social-ops' | 'fin-ops-announcements' | 'fin-ops-chat';
+export const STUDIO_CHANNELS: Record<StudioChannel, { category: 'Dev' | 'Finance' }> = {
+	'needs-you': { category: 'Dev' },
+	'task-reports': { category: 'Dev' },
+	'social-ops': { category: 'Dev' },
+	'fin-ops-announcements': { category: 'Finance' },
+	'fin-ops-chat': { category: 'Finance' },
+};
 // Optional: the folder the bookkeeping reminder links to. Set as a secret, because this repository is public.
 export const FIN_OPS_INBOX_URL_ENV_VAR = 'FIN_OPS_INBOX_URL';
 
