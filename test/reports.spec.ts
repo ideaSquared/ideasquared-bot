@@ -9,7 +9,16 @@ let channels: { id: string; name: string; type: number }[];
 let postStatus: number;
 let fetchMock: ReturnType<typeof vi.fn>;
 beforeEach(() => {
-	channels = ['needs-you', 'task-reports', 'social-ops', 'fin-ops-announcements', 'fin-ops-chat'].map((name) => ({
+	channels = [
+		'needs-you',
+		'to-review',
+		'weekly-digest',
+		'security-ops',
+		'task-reports',
+		'social-ops',
+		'fin-ops-announcements',
+		'fin-ops-chat',
+	].map((name) => ({
 		id: `${name}-id`,
 		name,
 		type: 0,
@@ -52,6 +61,9 @@ describe('POST /report', () => {
 
 	it.each([
 		['needs-you', true],
+		['to-review', true],
+		['weekly-digest', true],
+		['security-ops', false],
 		['fin-ops-announcements', true],
 		['social-ops', false],
 	])('#%s pings: %s', async (channel, ping) => {

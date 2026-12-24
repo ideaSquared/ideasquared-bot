@@ -40,8 +40,8 @@ export const CHANNEL_CATEGORY: Record<ChannelKind, string> = {
 
 // The template has no Releases category, so the bot creates one with the public Info category's permissions, and moves
 // every -releases channel into it (including ones made before it existed), syncing the channel to its permissions.
-// The Finance category is made the same way, from the private Dev category.
-const CATEGORY_TEMPLATE: Partial<Record<string, string>> = { Releases: 'Info', Finance: 'Dev' };
+// The Management and Finance categories are made the same way, from the private Dev category.
+const CATEGORY_TEMPLATE: Partial<Record<string, string>> = { Releases: 'Info', Management: 'Dev', Finance: 'Dev' };
 const KEEP_IN_CATEGORY: ReadonlySet<ChannelKind> = new Set(['releases']);
 
 // The overview channels are internal, so they go in the ideaSquared server's private Dev category.
@@ -140,14 +140,15 @@ const wantedChannels = (env: Env): Map<string, WantedChannel[]> => {
 		if (!env[overviewEnvVar(kind)])
 			add(OVERVIEW_VENTURE, { name: overviewChannelName(kind), category: OVERVIEW_CATEGORY, keepInCategory: false });
 	}
-	for (const [name, { category }] of Object.entries(STUDIO_CHANNELS)) add(OVERVIEW_VENTURE, { name, category, keepInCategory: false });
+	for (const [name, { category }] of Object.entries(STUDIO_CHANNELS))
+		add(OVERVIEW_VENTURE, { name, category, keepInCategory: category === 'Management' });
 	for (const venture of MEDIA_VENTURES) add(venture, { ...MEDIA_CHANNEL, keepInCategory: false });
 	return wanted;
 };
 
 /**
  * Creates any missing channel in its category, copying the category's permissions, and caches every channel's ID.
- * Creates a missing Releases category from Info's permissions (and Finance from Dev's), and moves -releases channels into it. Runs from the
+ * Creates a missing Releases category from Info's permissions (and Management and Finance from Dev's), and moves -releases and management channels into theirs. Runs from the
  * cron, one run at a time, so two events can never create the same channel twice. Returns what could not be set up,
  * for #bot-logs.
  */

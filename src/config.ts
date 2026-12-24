@@ -25,14 +25,19 @@ export const overviewChannelName = (kind: OverviewKind): string => `all-${kind}`
 // Optional: pins an overview channel by ID instead of finding it by name
 export const overviewEnvVar = (kind: OverviewKind): string => `DISCORD_CHANNEL_ALL_${kind.toUpperCase()}`;
 
-// Channels for running the studio, in the ideaSquared server, each with the private category it is created in.
-// needs-you, task-reports, social-ops: reports from scheduled tasks (reports.ts)
+// Channels for running the studio, in the ideaSquared server, each with the private category it is kept in.
+// needs-you: problems and decisions · to-review: work waiting for a review · weekly-digest, security-ops, social-ops,
+// task-reports: results of scheduled tasks (all of these take reports, see reports.ts)
 // fin-ops-announcements: money posts by the bot · fin-ops-chat: for people
-export type StudioChannel = 'needs-you' | 'task-reports' | 'social-ops' | 'fin-ops-announcements' | 'fin-ops-chat';
-export const STUDIO_CHANNELS: Record<StudioChannel, { category: 'Dev' | 'Finance' }> = {
-	'needs-you': { category: 'Dev' },
-	'task-reports': { category: 'Dev' },
-	'social-ops': { category: 'Dev' },
+export type StudioChannel =
+	'needs-you' | 'to-review' | 'weekly-digest' | 'security-ops' | 'social-ops' | 'task-reports' | 'fin-ops-announcements' | 'fin-ops-chat';
+export const STUDIO_CHANNELS: Record<StudioChannel, { category: 'Management' | 'Finance' }> = {
+	'needs-you': { category: 'Management' },
+	'to-review': { category: 'Management' },
+	'weekly-digest': { category: 'Management' },
+	'security-ops': { category: 'Management' },
+	'social-ops': { category: 'Management' },
+	'task-reports': { category: 'Management' },
 	'fin-ops-announcements': { category: 'Finance' },
 	'fin-ops-chat': { category: 'Finance' },
 };

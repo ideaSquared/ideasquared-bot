@@ -6,12 +6,15 @@ export const REPORT_SECRET_ENV_VAR = 'TASK_REPORT_SECRET';
 // The channels a report may go to, and whether a post there pings @everyone.
 const REPORT_CHANNELS = {
 	'needs-you': { ping: true },
+	'to-review': { ping: true },
+	'weekly-digest': { ping: true },
+	'security-ops': { ping: false },
 	'task-reports': { ping: false },
 	'social-ops': { ping: false },
 	'fin-ops-announcements': { ping: true },
 } as const;
 
-const Channel = z.enum(['needs-you', 'task-reports', 'social-ops', 'fin-ops-announcements']);
+const Channel = z.enum(['needs-you', 'to-review', 'weekly-digest', 'security-ops', 'task-reports', 'social-ops', 'fin-ops-announcements']);
 
 export const ReportSchema = z.object({
 	channel: Channel,
