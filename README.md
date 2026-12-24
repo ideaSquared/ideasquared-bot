@@ -34,11 +34,11 @@ and `#bot-logs` notes it; the cron creates the channel within 5 minutes.
 ideaSquared is the parent company, so its server gets a copy of the important posts from every project, in every
 venture, each naming its project:
 
-| Channel            | Gets                                                                                                      |
-| ------------------ | --------------------------------------------------------------------------------------------------------- |
-| `#all-releases`    | published releases                                                                                        |
-| `#all-deployments` | deploy results (shipper reports, deployment statuses, Workers Builds)                                     |
-| `#all-alerts`      | alerts (`/alert`, Alertmanager, GlitchTip), without `@everyone`: the project's own channel already pinged |
+| Channel            | Gets                                                                                                       |
+| ------------------ | ---------------------------------------------------------------------------------------------------------- |
+| `#all-releases`    | published releases                                                                                         |
+| `#all-deployments` | deploy results (shipper reports, deployment statuses, Workers Builds)                                      |
+| `#all-alerts`      | alerts (`/alert`, Alertmanager, GlitchTip), without `@everyone`: the project's own channel pings if needed |
 
 PRs and issues are not copied. The channels are found by name in the ideaSquared server (or pinned with
 `DISCORD_CHANNEL_ALL_RELEASES`, `_DEPLOYMENTS`, `_ALERTS`), and the cron creates missing ones in its **Dev** category. A failed or missing copy is reported to `#bot-logs` and never fails the request.
@@ -221,8 +221,8 @@ Setup, once, after the bot is deployed:
 ## Alerts from products
 
 Products send operational alerts to `POST /alert` instead of keeping their own Discord webhook. The bot posts each
-alert to `<project>-alerts` (private) with an `@everyone` mention, as an embed titled with 🚨 (critical, red) or
-⚠️ (warning, amber), the details as the description and the source and project in the footer.
+alert to `<project>-alerts` (private) as an embed titled with 🚨 (critical, red) or ⚠️ (warning, amber), the details
+as the description and the source and project in the footer. Only a critical alert mentions `@everyone`.
 
 ```json
 {
