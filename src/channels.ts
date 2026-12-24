@@ -2,17 +2,16 @@ import {
 	CHANNEL_KINDS,
 	ChannelKind,
 	Env,
-	FIN_OPS_KINDS,
-	FinOpsKind,
 	OVERVIEW_KINDS,
 	OVERVIEW_VENTURE,
 	OverviewKind,
 	PROJECTS,
 	Project,
+	STUDIO_CHANNELS,
+	StudioChannel,
 	VENTURES,
 	channelEnvVar,
 	channelName,
-	finOpsChannelName,
 	overviewChannelName,
 	overviewEnvVar,
 } from './config';
@@ -44,7 +43,6 @@ const KEEP_IN_CATEGORY: ReadonlySet<ChannelKind> = new Set(['releases']);
 
 // The overview channels are internal, so they go in the ideaSquared server's private Dev category.
 const OVERVIEW_CATEGORY = 'Dev';
-const FIN_OPS_CATEGORY = 'Finance';
 
 type KVBindings = { BOT_STATE?: KVNamespace };
 
@@ -89,9 +87,9 @@ export const findChannel = async (env: Env, project: Project, kind: ChannelKind)
 export const findOverviewChannel = async (env: Env, kind: OverviewKind): Promise<string | undefined> =>
 	env[overviewEnvVar(kind)] ?? findGuildChannel(env, VENTURES[OVERVIEW_VENTURE].guildId, overviewChannelName(kind));
 
-/** The ideaSquared server's #fin-ops-<kind> channel. */
-export const findFinOpsChannel = async (env: Env, kind: FinOpsKind): Promise<string | undefined> =>
-	findGuildChannel(env, VENTURES[OVERVIEW_VENTURE].guildId, finOpsChannelName(kind));
+/** A studio channel in the ideaSquared server, e.g. #needs-you. */
+export const findStudioChannel = async (env: Env, name: StudioChannel): Promise<string | undefined> =>
+	findGuildChannel(env, VENTURES[OVERVIEW_VENTURE].guildId, name);
 
 const findGuildChannel = async (env: Env, guildId: string, name: string): Promise<string | undefined> => {
 	const token = env.DISCORD_BOT_TOKEN;
@@ -112,7 +110,7 @@ interface WantedChannel {
 	keepInCategory: boolean;
 }
 
-/** Every channel the bot needs, per venture server: each project's four, and the overview and fin-ops channels in ideaSquared's. */
+/** Every channel the bot needs, per venture server: each project's four, and the overview and studio channels in ideaSquared's. */
 const wantedChannels = (env: Env): Map<string, WantedChannel[]> => {
 	const wanted = new Map<string, WantedChannel[]>();
 	const add = (venture: string, channel: WantedChannel) => {
@@ -135,9 +133,7 @@ const wantedChannels = (env: Env): Map<string, WantedChannel[]> => {
 		if (!env[overviewEnvVar(kind)])
 			add(OVERVIEW_VENTURE, { name: overviewChannelName(kind), category: OVERVIEW_CATEGORY, keepInCategory: false });
 	}
-	for (const kind of FIN_OPS_KINDS) {
-		add(OVERVIEW_VENTURE, { name: finOpsChannelName(kind), category: FIN_OPS_CATEGORY, keepInCategory: false });
-	}
+	for (const [name, { category }] of Object.entries(STUDIO_CHANNELS)) add(OVERVIEW_VENTURE, { name, category, keepInCategory: false });
 	return wanted;
 };
 

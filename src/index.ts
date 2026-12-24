@@ -40,7 +40,7 @@ import {
 	breakGlassNamespace,
 	statusOf,
 } from './break-glass';
-import { channelHint, ensureChannels, findChannel, findOverviewChannel } from './channels';
+import { channelHint, ensureChannels, findChannel, findOverviewChannel, findStudioChannel } from './channels';
 import { DiscordError, logToBotLogs, postToChannel } from './discord';
 import { DomainBindings, checkDomain } from './domain';
 import { FinOpsBindings, sendBookkeepingReminder } from './fin-ops';
@@ -48,6 +48,7 @@ import { verifySignature } from './github';
 import { COMPONENT, InteractionSchema, PING, REPLY, isAdministrator, privateReply, verifyInteraction } from './interactions';
 import { log } from './log';
 import { StatusBindings, checkGitHubStatus } from './github-status';
+import { REPORT_SECRET_ENV_VAR, ReportSchema, createReportMessage } from './reports';
 import { SHIP_SECRET_ENV_VAR, SHIP_SIGNATURE_HEADER, ShipReport, createShipEmbed, invalidReason } from './ship';
 
 // Durable Object classes must be exported from the Worker's main module.
@@ -495,6 +496,47 @@ const handleAlertmanager = async (request: Request, env: Env, projectKey: string
 	return Response.json({ ok: true });
 };
 
+// POST /report: a short report from a scheduled task, authorised with TASK_REPORT_SECRET as a bearer token (the tasks'
+// environment adds the header, so a task never sees the secret).
+const handleReport = async (request: Request, env: Env): Promise<Response> => {
+	const secret = env[REPORT_SECRET_ENV_VAR];
+	if (!secret) return new Response(`Error: ${REPORT_SECRET_ENV_VAR} is not set`, { status: 503 });
+	const token = env.DISCORD_BOT_TOKEN;
+	if (!token) return new Response('Error: DISCORD_BOT_TOKEN is not set', { status: 500 });
+	if (!(await verifyBearer(secret, request.headers.get('Authorization')))) return new Response('Unauthorized', { status: 401 });
+
+	let parsed: unknown;
+	try {
+		parsed = await request.json();
+	} catch {
+		return new Response('Body is not JSON', { status: 400 });
+	}
+	const result = ReportSchema.safeParse(parsed);
+	if (!result.success) {
+		// Field names only, so a caller can fix its report without its text being echoed back.
+		const fields = [...new Set(result.error.issues.map((issue) => issue.path.join('.') || 'body'))];
+		return new Response(`Invalid report: ${fields.join(', ')}`, { status: 400 });
+	}
+
+	const report = result.data;
+	try {
+		const channelId = await findStudioChannel(env, report.channel);
+		if (!channelId) {
+			const msg = `No #${report.channel} channel in the ideaSquared server yet`;
+			await logToBotLogs(env, 'report-no-channel', `${msg}; the bot creates missing channels every 5 minutes`);
+			return new Response(`Error: ${msg}`, { status: 503 });
+		}
+		await postToChannel(token, channelId, createReportMessage(report));
+	} catch (error) {
+		// Status only: Discord's response body can echo the report.
+		const reason = error instanceof DiscordError ? `HTTP ${error.status}` : 'request failed';
+		await logToBotLogs(env, 'report-delivery-failed', `Scheduled task report for #${report.channel} failed: ${reason}`);
+		return new Response('Error sending message to Discord', { status: 502 });
+	}
+	log.info('task report posted', { status: report.status });
+	return Response.json({ ok: true });
+};
+
 // POST /alert/glitchtip/<project>?secret=<GLITCHTIP_WEBHOOK_SECRET_<PROJECT>>: GlitchTip's generic webhook. GlitchTip
 // cannot set headers, so the per-project secret is in the URL; neither the URL nor the secret is ever logged.
 const handleGlitchTip = async (request: Request, env: Env, projectKey: string): Promise<Response> => {
@@ -644,6 +686,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
 		return handleBreakGlass(request, env, projectPath.slice('break-glass/'.length));
 	}
 	if (projectPath === 'discord/interactions') return handleInteraction(request, env);
+	if (projectPath === 'report') return handleReport(request, env);
 	if (projectPath === 'alert') return handleAlert(request, env);
 	if (projectPath.startsWith('alert/alertmanager/'))
 		return handleAlertmanager(request, env, projectPath.slice('alert/alertmanager/'.length));

@@ -43,6 +43,36 @@ venture, each naming its project:
 PRs and issues are not copied. The channels are found by name in the ideaSquared server (or pinned with
 `DISCORD_CHANNEL_ALL_RELEASES`, `_DEPLOYMENTS`, `_ALERTS`), and the cron creates missing ones in its **Dev** category. A failed or missing copy is reported to `#bot-logs` and never fails the request.
 
+## Reports from scheduled tasks
+
+ideaSquared's scheduled tasks post a short report to `POST /report`. The channels are in the ideaSquared server's
+private **Dev** category (Finance for fin-ops), and the cron creates any that are missing:
+
+| Channel                  | Gets                                        | Pings `@everyone` |
+| ------------------------ | ------------------------------------------- | ----------------- |
+| `#needs-you`             | problems and decisions waiting on the owner | yes               |
+| `#task-reports`          | routine results                             | no                |
+| `#social-ops`            | social planning and drafts                  | no                |
+| `#fin-ops-announcements` | the monthly bookkeeping result              | yes               |
+
+```json
+{
+	"channel": "task-reports",
+	"task": "Dependency sweep",
+	"status": "ok",
+	"summary": "3 PRs ready to merge",
+	"lines": ["optional, at most 10, each at most 300 characters"],
+	"link": "optional, https only"
+}
+```
+
+- `status` is `ok`, `attention` or `failed`. `task` is at most 100 characters and `summary` at most 300.
+- Requests carry `Authorization: Bearer <TASK_REPORT_SECRET>`. The scheduled tasks' environment adds that header, so no
+  task sees the secret. It can only post reports to these four channels.
+- Never put a security finding's details, personal data or a secret in a report: say how many there are and link to it.
+- Responses: `200 {"ok": true}`; `400` invalid body (names the fields); `401` missing or wrong token; `502` Discord
+  failed; `503` the secret is not configured or the channel does not exist yet. Failures are reported to `#bot-logs`.
+
 ## Fin-ops
 
 The ideaSquared server has two money channels, in a **Finance** category:
@@ -236,6 +266,7 @@ Secrets (`wrangler secret put <NAME>`):
 - `SHIP_NOTIFY_SECRET` – shared secret for shipper's deploy reports (`POST /ship`)
 - `SHIP_BREAK_GLASS_SECRET` – shared secret for `ship break-glass` (`POST /break-glass`); see [Break-glass approvals](#break-glass-approvals)
 - `ALERT_SECRET` – shared secret for product alerts (`POST /alert`)
+- `TASK_REPORT_SECRET` – shared secret for scheduled task reports (`POST /report`)
 - `GLITCHTIP_WEBHOOK_SECRET_<PROJECT>` – per-project secret for GlitchTip alerts (`POST /alert/glitchtip/<project>`), set for `ADS`
 - `GITHUB_WEBHOOK_SECRET_<PROJECT>` – per-project GitHub webhook secret (`ADS`, `PAIRFLIX`, `CREATRGRID`, `IDEASQUARED`, `MUCK_IN`, `THE_BLACK_TOWER`); set the same value in that repo's webhook settings. Requests without a valid `X-Hub-Signature-256` are rejected.
 

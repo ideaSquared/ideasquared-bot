@@ -1,6 +1,6 @@
 // Fin-ops: posts a bookkeeping reminder to #fin-ops-announcements in the ideaSquared server on the 1st of each month.
-import { findFinOpsChannel } from './channels';
-import { Env, FIN_OPS_INBOX_URL_ENV_VAR, finOpsChannelName } from './config';
+import { findStudioChannel } from './channels';
+import { Env, FIN_OPS_INBOX_URL_ENV_VAR } from './config';
 import { logToBotLogs, postToChannel } from './discord';
 
 export type FinOpsBindings = { BOT_STATE?: KVNamespace };
@@ -53,8 +53,8 @@ export const sendBookkeepingReminder = async (env: Env, bindings: FinOpsBindings
 	if (!kv || !token || !month) return;
 	try {
 		if ((await kv.get(STATE_KEY)) === month) return;
-		const channelId = await findFinOpsChannel(env, 'announcements');
-		if (!channelId) throw new Error(`no #${finOpsChannelName('announcements')} channel yet`);
+		const channelId = await findStudioChannel(env, 'fin-ops-announcements');
+		if (!channelId) throw new Error('no #fin-ops-announcements channel yet');
 		await postToChannel(token, channelId, createReminder(month, env[FIN_OPS_INBOX_URL_ENV_VAR]));
 		await kv.put(STATE_KEY, month);
 	} catch (error) {
