@@ -17,7 +17,6 @@
 export type ChannelKind = 'github' | 'releases' | 'deployments' | 'alerts';
 export const CHANNEL_KINDS: ChannelKind[] = ['github', 'releases', 'deployments', 'alerts'];
 
-// Until a project's deployments or alerts channel exists, what would go there is posted to its github channel.
 // The parent company's server gets a copy of every project's releases, deploys and alerts, in #all-<kind>.
 export const OVERVIEW_VENTURE = 'ideasquared';
 export type OverviewKind = 'releases' | 'deployments' | 'alerts';
@@ -26,6 +25,15 @@ export const overviewChannelName = (kind: OverviewKind): string => `all-${kind}`
 // Optional: pins an overview channel by ID instead of finding it by name
 export const overviewEnvVar = (kind: OverviewKind): string => `DISCORD_CHANNEL_ALL_${kind.toUpperCase()}`;
 
+// Money channels for the whole studio, in the ideaSquared server: #fin-ops-announcements (posts by the bot) and
+// #fin-ops-chat (for people)
+export type FinOpsKind = 'announcements' | 'chat';
+export const FIN_OPS_KINDS: FinOpsKind[] = ['announcements', 'chat'];
+export const finOpsChannelName = (kind: FinOpsKind): string => `fin-ops-${kind}`;
+// Optional: the folder the bookkeeping reminder links to. Set as a secret, because this repository is public.
+export const FIN_OPS_INBOX_URL_ENV_VAR = 'FIN_OPS_INBOX_URL';
+
+// Until a project's deployments or alerts channel exists, what would go there is posted to its github channel.
 export const CHANNEL_FALLBACK: Partial<Record<ChannelKind, ChannelKind>> = {
 	deployments: 'github',
 	alerts: 'github',
@@ -134,5 +142,6 @@ export const DOMAIN_ALERTS_ENV_VAR = 'DISCORD_CHANNEL_DOMAIN_ALERTS';
 export const GITHUB_STATUS_ENV_VAR = 'DISCORD_CHANNEL_GITHUB_STATUS';
 export const DOMAIN_CRON = '*/30 * * * *';
 export const GITHUB_STATUS_CRON = '*/5 * * * *';
-// The same cron also creates any missing project or overview channel
+// The same cron also creates any missing channel, and posts the monthly bookkeeping reminder
 export const CHANNEL_SETUP_CRON = GITHUB_STATUS_CRON;
+export const FIN_OPS_CRON = GITHUB_STATUS_CRON;
