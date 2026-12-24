@@ -1,6 +1,7 @@
 # Copy to .dev.vars for `wrangler dev`. Production values are set with `wrangler secret put <NAME>`.
 DISCORD_BOT_TOKEN=
 SHIP_NOTIFY_SECRET=
+SHIP_BREAK_GLASS_SECRET=
 ALERT_SECRET=
 GLITCHTIP_WEBHOOK_SECRET_ADS=
 GITHUB_WEBHOOK_SECRET_ADS=

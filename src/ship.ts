@@ -24,6 +24,8 @@ export interface ShipReport {
 	commits: { sha: string; message: string; author: string; url: string }[];
 	components: { name: string; status: ComponentStatus; url?: string; detail?: string }[];
 	failures: string[];
+	// Set when `ship break-glass` deployed it from someone's machine.
+	breakGlass?: { reason: string; approvedBy: string };
 }
 
 const OUTCOMES: readonly string[] = ['shipped', 'rolled-back', 'failed', 'blocked'];
@@ -62,6 +64,8 @@ export const invalidReason = (value: unknown): string | undefined => {
 		);
 	if (!componentsOk) return 'components are malformed';
 	if (!Array.isArray(value.failures) || !value.failures.every(isString)) return 'failures are malformed';
+	const note = value.breakGlass;
+	if (note !== undefined && !(isObject(note) && isString(note.reason) && isString(note.approvedBy))) return 'breakGlass is malformed';
 	return undefined;
 };
 
@@ -124,15 +128,17 @@ export const createShipEmbed = (r: ShipReport, project: Project) => {
 	const intro = r.outcome === 'blocked' ? 'Tried by' : 'Shipped by';
 	const description = [
 		`${intro} **${r.actor}** · <t:${unix}:f> (<t:${unix}:R>)`,
+		...(r.breakGlass ? [`🧨 Without GitHub Actions, approved by **${r.breakGlass.approvedBy}**: ${clip(r.breakGlass.reason, 300)}`] : []),
 		r.outcome === 'blocked' ? `Commit ${commitLink(r, r.sha)}` : rangeLine(r),
 		...(r.outcome === 'blocked' ? ['', '**Blocked because:**', ...r.failures.map((f) => `• ${clip(f, 200)}`)] : []),
 		...(r.outcome !== 'blocked' && r.failures.length > 0 ? ['', ...r.failures.map((f) => `• ${clip(f, 200)}`)] : []),
 		...(r.commits.length > 0 ? ['', ...commitLines(r)] : []),
 		'',
-		`[View the run](${r.runUrl})`,
+		// A break-glass deploy has no Actions run; its link is the commit.
+		`[View the ${r.breakGlass ? 'commit' : 'run'}](${r.runUrl})`,
 	].join('\n');
 
-	const title = clip(titleOf(r), 256);
+	const title = clip(r.breakGlass ? `🧨 ${titleOf(r)} (break glass)` : titleOf(r), 256);
 	const footer = clip(`${project.name} · ${r.repository}`, 2048);
 	const fields = r.components.slice(0, MAX_FIELDS).map((c) => ({
 		name: clip(c.name, 256),

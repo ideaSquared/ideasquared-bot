@@ -8,11 +8,13 @@
 		"bindings": [
 			{ "name": "SHIP_BOARD", "class_name": "ShipBoard" },
 			{ "name": "LOG_THROTTLE", "class_name": "LogThrottle" },
+			{ "name": "BREAK_GLASS", "class_name": "BreakGlass" },
 		],
 	},
 	"migrations": [
 		{ "tag": "v1", "new_sqlite_classes": ["ShipBoard"] },
 		{ "tag": "v2", "new_sqlite_classes": ["LogThrottle"] },
+		{ "tag": "v3", "new_sqlite_classes": ["BreakGlass"] },
 	],
 	"vars": {
 		"DISCORD_CHANNEL_SHIP_STATUS": "1570920375708287046",

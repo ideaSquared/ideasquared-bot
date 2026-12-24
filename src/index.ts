@@ -29,16 +29,28 @@ import {
 } from './alert';
 import { GLITCHTIP_SECRET_PARAM, GlitchTipSchema, createGlitchTipMessage, glitchtipSecretEnvVar } from './glitchtip';
 import { updateBoard } from './board';
+import {
+	BREAK_GLASS_SECRET_ENV_VAR,
+	BreakGlassIdSchema,
+	BreakGlassRequestSchema,
+	BreakGlassStatusSchema,
+	MAX_REQUEST_AGE_MS,
+	breakGlassMessage,
+	breakGlassNamespace,
+	statusOf,
+} from './break-glass';
 import { channelHint, ensureChannels, findChannel, findOverviewChannel } from './channels';
 import { DiscordError, logToBotLogs, postToChannel } from './discord';
 import { DomainBindings, checkDomain } from './domain';
 import { verifySignature } from './github';
+import { COMPONENT, InteractionSchema, PING, REPLY, isAdministrator, privateReply, verifyInteraction } from './interactions';
 import { log } from './log';
 import { StatusBindings, checkGitHubStatus } from './github-status';
 import { SHIP_SECRET_ENV_VAR, SHIP_SIGNATURE_HEADER, ShipReport, createShipEmbed, invalidReason } from './ship';
 
 // Durable Object classes must be exported from the Worker's main module.
 export { ShipBoard } from './board';
+export { BreakGlass } from './break-glass';
 export { LogThrottle } from './throttle';
 
 export interface GitHubRepository {
@@ -250,8 +262,11 @@ const handleShip = async (request: Request, env: Env): Promise<Response> => {
 	const reason = invalidReason(parsed);
 	if (reason) return new Response(`Invalid report: ${reason}`, { status: 400 });
 	// invalidReason has checked every field ShipReport declares.
-	const report = parsed as ShipReport;
+	return deliverShipReport(env, token, parsed as ShipReport);
+};
 
+// Posts a checked report to the project's channel and the overview, and updates the board.
+const deliverShipReport = async (env: Env, token: string, report: ShipReport): Promise<Response> => {
 	const project = PROJECTS[report.project.toLowerCase()];
 	if (!project) {
 		await logToBotLogs(env, 'ship-unknown-project', `Ship report for unknown project '${report.project}' (${report.repository})`);
@@ -285,6 +300,111 @@ const handleShip = async (request: Request, env: Env): Promise<Response> => {
 		);
 	}
 	return new Response('Ship report posted', { status: 200 });
+};
+
+// Reads a break-glass call from shipper, signed with its own secret: the JSON body, or the refusal to send back.
+const readBreakGlassCall = async (request: Request, env: Env): Promise<{ body: unknown } | { refusal: Response }> => {
+	const secret = env[BREAK_GLASS_SECRET_ENV_VAR];
+	if (!secret) return { refusal: new Response(`Error: ${BREAK_GLASS_SECRET_ENV_VAR} is not set`, { status: 503 }) };
+	const rawBody = await request.text();
+	if (!(await verifySignature(secret, rawBody, request.headers.get(SHIP_SIGNATURE_HEADER)))) {
+		return { refusal: new Response('Invalid signature', { status: 401 }) };
+	}
+	try {
+		return { body: JSON.parse(rawBody) };
+	} catch {
+		return { refusal: new Response('Body is not JSON', { status: 400 }) };
+	}
+};
+
+// POST /break-glass asks for approval, /break-glass/status reads the answer, /break-glass/<id>/report posts the result.
+const handleBreakGlass = async (request: Request, env: Env, path: string): Promise<Response> => {
+	const token = env.DISCORD_BOT_TOKEN;
+	const namespace = breakGlassNamespace(env);
+	if (!token || !namespace) return new Response(`Error: ${!token ? 'DISCORD_BOT_TOKEN' : 'BREAK_GLASS'} is not set`, { status: 500 });
+	const call = await readBreakGlassCall(request, env);
+	if ('refusal' in call) return call.refusal;
+
+	if (path === 'status') {
+		const query = BreakGlassStatusSchema.safeParse(call.body);
+		const state = query.success ? await namespace.getByName(query.data.id).read() : undefined;
+		if (!state) return new Response('Unknown request', { status: 404 });
+		return Response.json({ status: statusOf(state, Date.now()), by: state.decision?.by });
+	}
+
+	if (path !== '') {
+		const [id, action, ...rest] = path.split('/');
+		const known = BreakGlassIdSchema.safeParse(id);
+		if (!known.success || action !== 'report' || rest.length > 0) return new Response('Not found', { status: 404 });
+		const reason = invalidReason(call.body);
+		if (reason) return new Response(`Invalid report: ${reason}`, { status: 400 });
+		// invalidReason has checked every field ShipReport declares.
+		const report = call.body as ShipReport;
+		const state = await namespace.getByName(known.data).read();
+		// Only the deploy that was approved can be reported.
+		const matches =
+			state?.decision?.answer === 'approved' &&
+			(['project', 'product', 'repository', 'environment', 'sha'] as const).every((key) => state.request[key] === report[key]);
+		if (!matches) return new Response('No approved request matches this report', { status: 409 });
+		return deliverShipReport(env, token, {
+			...report,
+			actor: state.request.actor,
+			breakGlass: { reason: state.request.reason, approvedBy: state.decision?.by ?? 'unknown' },
+		});
+	}
+
+	const parsed = BreakGlassRequestSchema.safeParse(call.body);
+	if (!parsed.success) return new Response('Invalid break-glass request', { status: 400 });
+	if (Math.abs(Date.now() - Date.parse(parsed.data.at)) > MAX_REQUEST_AGE_MS) {
+		return new Response("Request is too old. Check this machine's clock.", { status: 400 });
+	}
+	const project = projectFor(parsed.data.project);
+	if (!project) return new Response('Unknown project', { status: 404 });
+	const channelId = await channelFor(env, project, 'deployments');
+	if (!channelId) return new Response(`Error: no ${channelHint(project, 'deployments')}`, { status: 500 });
+
+	const id = crypto.randomUUID();
+	// Saved before it is posted, so a button can't be pressed before the request exists.
+	const state = await namespace.getByName(id).open(parsed.data);
+	try {
+		await postToChannel(token, channelId, breakGlassMessage(id, state, project, Date.now()));
+	} catch (error) {
+		await logToBotLogs(env, 'break-glass-delivery-failed', `${project.name}: could not post a break-glass request`, error);
+		return new Response('Error sending message to Discord', { status: 502 });
+	}
+	log.info('break glass requested', { project: parsed.data.project });
+	return Response.json({ id, expiresAt: new Date(state.expiresAt).toISOString() });
+};
+
+// POST /discord/interactions: someone pressed a button. Discord also sends pings and badly signed calls to check this.
+const handleInteraction = async (request: Request, env: Env): Promise<Response> => {
+	const token = env.DISCORD_BOT_TOKEN;
+	if (!token) return new Response('Error: DISCORD_BOT_TOKEN is not set', { status: 500 });
+	const rawBody = await request.text();
+	if (!(await verifyInteraction(token, request.headers, rawBody))) return new Response('Invalid signature', { status: 401 });
+
+	const parsed = InteractionSchema.safeParse(JSON.parse(rawBody));
+	if (!parsed.success) return new Response('Invalid interaction', { status: 400 });
+	const { type, data, member } = parsed.data;
+	if (type === PING) return Response.json({ type: REPLY.pong });
+
+	const [prefix, action, id] = (data?.custom_id ?? '').split(':');
+	const known = BreakGlassIdSchema.safeParse(id);
+	const namespace = breakGlassNamespace(env);
+	if (type !== COMPONENT || prefix !== 'break-glass' || !['approve', 'deny'].includes(action ?? '') || !known.success || !namespace) {
+		return privateReply("I don't know that button.");
+	}
+	if (!member || !isAdministrator(member)) return privateReply('Only a server administrator can answer a break-glass request.');
+
+	const state = await namespace.getByName(known.data).decide({
+		answer: action === 'approve' ? 'approved' : 'denied',
+		by: member.user.global_name ?? member.user.username,
+		userId: member.user.id,
+	});
+	const project = state && projectFor(state.request.project);
+	if (!state || !project) return privateReply('That request is gone.');
+	log.info('break glass answered', { project: state.request.project, status: statusOf(state, Date.now()) });
+	return Response.json({ type: REPLY.updateMessage, data: breakGlassMessage(known.data, state, project, Date.now()) });
 };
 
 // POST /alert: an operational alert from a product, signed with ALERT_SECRET.
@@ -416,6 +536,11 @@ const handleGlitchTip = async (request: Request, env: Env, projectKey: string): 
 	return Response.json({ ok: true });
 };
 
+const projectFor = (name: string): Project | undefined => {
+	const key = name.toLowerCase();
+	return Object.prototype.hasOwnProperty.call(PROJECTS, key) ? PROJECTS[key] : undefined;
+};
+
 const getEventType = (request: Request): GitHubEventType | null => {
 	return request.headers.get('X-GitHub-Event') as GitHubEventType | null;
 };
@@ -512,6 +637,10 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
 	// Route by project: POST /<project>
 	const projectPath = new URL(request.url).pathname.replace(/^\/+|\/+$/g, '').toLowerCase();
 	if (projectPath === 'ship') return handleShip(request, env);
+	if (projectPath === 'break-glass' || projectPath.startsWith('break-glass/')) {
+		return handleBreakGlass(request, env, projectPath.slice('break-glass/'.length));
+	}
+	if (projectPath === 'discord/interactions') return handleInteraction(request, env);
 	if (projectPath === 'alert') return handleAlert(request, env);
 	if (projectPath.startsWith('alert/alertmanager/'))
 		return handleAlertmanager(request, env, projectPath.slice('alert/alertmanager/'.length));

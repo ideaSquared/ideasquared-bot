@@ -116,6 +116,29 @@ extra line under the environment.
 
 The board only knows what shipper has reported since it started, so a product appears after its first ship.
 
+## Break-glass approvals
+
+`ship break-glass` deploys from someone's machine while GitHub Actions is down
+(see [shipper](https://github.com/ideaSquared/shipper#breaking-glass)). It asks here first:
+
+1. `POST /break-glass` posts who wants to deploy what, why, and which rules it skips to `<project>-deployments`, with
+   **Approve** and **Deny** buttons.
+2. A **server administrator** presses one within 15 minutes. The first answer stands; anyone else gets a private refusal.
+3. `ship` polls `POST /break-glass/status`, deploys if it was approved, and sends the result to
+   `POST /break-glass/<id>/report`. That is posted like any deploy report, marked 🧨, and updates the board.
+
+`ship`'s calls are signed like deploy reports (`X-Ship-Signature-256`), with their own secret because people hold it on
+their machines. Button presses arrive at `POST /discord/interactions` and are checked with the app's public key, which the
+bot reads from Discord. Each request lives in its own `BreakGlass` Durable Object and is wiped a day after it expires.
+
+Setup, once, after the bot is deployed:
+
+1. `openssl rand -hex 32`, then `pnpm exec wrangler secret put SHIP_BREAK_GLASS_SECRET` and paste it. Whoever may break
+   glass sets the same value as `SHIP_BREAK_GLASS_SECRET` on their machine.
+2. In the [Discord developer portal](https://discord.com/developers/applications), open the bot's app →
+   **General Information**, set **Interactions Endpoint URL** to
+   `https://ideasquared-bot.idea-squared.workers.dev/discord/interactions` and save. Discord checks it as you save.
+
 ## Alerts from products
 
 Products send operational alerts to `POST /alert` instead of keeping their own Discord webhook. The bot posts each
@@ -193,6 +216,7 @@ Secrets (`wrangler secret put <NAME>`):
 
 - `DISCORD_BOT_TOKEN` – shared bot token
 - `SHIP_NOTIFY_SECRET` – shared secret for shipper's deploy reports (`POST /ship`)
+- `SHIP_BREAK_GLASS_SECRET` – shared secret for `ship break-glass` (`POST /break-glass`); see [Break-glass approvals](#break-glass-approvals)
 - `ALERT_SECRET` – shared secret for product alerts (`POST /alert`)
 - `GLITCHTIP_WEBHOOK_SECRET_<PROJECT>` – per-project secret for GlitchTip alerts (`POST /alert/glitchtip/<project>`), set for `ADS`
 - `GITHUB_WEBHOOK_SECRET_<PROJECT>` – per-project GitHub webhook secret (`ADS`, `PAIRFLIX`, `CREATRGRID`, `IDEASQUARED`, `MUCK_IN`, `THE_BLACK_TOWER`); set the same value in that repo's webhook settings. Requests without a valid `X-Hub-Signature-256` are rejected.
