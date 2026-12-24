@@ -10,6 +10,7 @@ import {
 	Env,
 	FIN_OPS_CRON,
 	GitHubEventType,
+	MEDIA_CHANNEL,
 	OVERVIEW_ROUTES,
 	OverviewKind,
 	PROJECTS,
@@ -40,13 +41,14 @@ import {
 	breakGlassNamespace,
 	statusOf,
 } from './break-glass';
-import { channelHint, ensureChannels, findChannel, findOverviewChannel, findStudioChannel } from './channels';
+import { channelHint, ensureChannels, findChannel, findMediaChannel, findOverviewChannel, findStudioChannel } from './channels';
 import { DiscordError, logToBotLogs, postToChannel } from './discord';
 import { DomainBindings, checkDomain } from './domain';
 import { FinOpsBindings, sendBookkeepingReminder } from './fin-ops';
 import { verifySignature } from './github';
 import { COMPONENT, InteractionSchema, PING, REPLY, isAdministrator, privateReply, verifyInteraction } from './interactions';
 import { log } from './log';
+import { MEDIA_SECRET_ENV_VAR, MEDIA_SEEN_TTL_SECONDS, MediaPostSchema, createMediaMessage, mediaSeenKey, mediaServerName } from './media';
 import { StatusBindings, checkGitHubStatus } from './github-status';
 import { REPORT_SECRET_ENV_VAR, ReportSchema, createReportMessage } from './reports';
 import { SHIP_SECRET_ENV_VAR, SHIP_SIGNATURE_HEADER, ShipReport, createShipEmbed, invalidReason } from './ship';
@@ -537,6 +539,56 @@ const handleReport = async (request: Request, env: Env): Promise<Response> => {
 	return Response.json({ ok: true });
 };
 
+// POST /media: a social post that has gone live, authorised with MEDIA_ANNOUNCE_SECRET as a bearer token. The same post
+// ID is posted once, so the sender can retry when it does not know whether the first call worked.
+const handleMedia = async (request: Request, env: Env): Promise<Response> => {
+	const secret = env[MEDIA_SECRET_ENV_VAR];
+	if (!secret) return new Response(`Error: ${MEDIA_SECRET_ENV_VAR} is not set`, { status: 503 });
+	const token = env.DISCORD_BOT_TOKEN;
+	if (!token) return new Response('Error: DISCORD_BOT_TOKEN is not set', { status: 500 });
+	if (!(await verifyBearer(secret, request.headers.get('Authorization')))) return new Response('Unauthorized', { status: 401 });
+
+	let parsed: unknown;
+	try {
+		parsed = await request.json();
+	} catch {
+		return new Response('Body is not JSON', { status: 400 });
+	}
+	const result = MediaPostSchema.safeParse(parsed);
+	if (!result.success) {
+		// Field names only, so the post is not echoed back.
+		const fields = [...new Set(result.error.issues.map((issue) => issue.path.join('.') || 'body'))];
+		return new Response(`Invalid post: ${fields.join(', ')}`, { status: 400 });
+	}
+
+	const post = result.data;
+	const server = mediaServerName(post.brand);
+	const kv = (env as unknown as { BOT_STATE?: KVNamespace }).BOT_STATE;
+	try {
+		if (await kv?.get(mediaSeenKey(post.id))) return Response.json({ ok: true, duplicate: true });
+		const channelId = await findMediaChannel(env, post.brand);
+		if (!channelId) {
+			const msg = `No #${MEDIA_CHANNEL.name} channel in the ${server} server yet`;
+			await logToBotLogs(env, 'media-no-channel', `${msg}; the bot creates missing channels every 5 minutes`);
+			return new Response(`Error: ${msg}`, { status: 503 });
+		}
+		await postToChannel(token, channelId, createMediaMessage(post));
+	} catch (error) {
+		// Status only: Discord's response body can echo the post.
+		const reason = error instanceof DiscordError ? `HTTP ${error.status}` : 'request failed';
+		await logToBotLogs(env, 'media-delivery-failed', `Copy of a social post for the ${server} server failed: ${reason}`);
+		return new Response('Error sending message to Discord', { status: 502 });
+	}
+	try {
+		await kv?.put(mediaSeenKey(post.id), '1', { expirationTtl: MEDIA_SEEN_TTL_SECONDS });
+	} catch (error) {
+		// The post is out, so a failure here must not make the sender try again.
+		log.warn('media post marker not saved', {}, error);
+	}
+	log.info('media post copied');
+	return Response.json({ ok: true });
+};
+
 // POST /alert/glitchtip/<project>?secret=<GLITCHTIP_WEBHOOK_SECRET_<PROJECT>>: GlitchTip's generic webhook. GlitchTip
 // cannot set headers, so the per-project secret is in the URL; neither the URL nor the secret is ever logged.
 const handleGlitchTip = async (request: Request, env: Env, projectKey: string): Promise<Response> => {
@@ -687,6 +739,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
 	}
 	if (projectPath === 'discord/interactions') return handleInteraction(request, env);
 	if (projectPath === 'report') return handleReport(request, env);
+	if (projectPath === 'media') return handleMedia(request, env);
 	if (projectPath === 'alert') return handleAlert(request, env);
 	if (projectPath.startsWith('alert/alertmanager/'))
 		return handleAlertmanager(request, env, projectPath.slice('alert/alertmanager/'.length));

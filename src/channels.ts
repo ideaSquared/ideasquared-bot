@@ -2,6 +2,9 @@ import {
 	CHANNEL_KINDS,
 	ChannelKind,
 	Env,
+	MEDIA_CHANNEL,
+	MEDIA_VENTURES,
+	MediaVenture,
 	OVERVIEW_KINDS,
 	OVERVIEW_VENTURE,
 	OverviewKind,
@@ -91,6 +94,10 @@ export const findOverviewChannel = async (env: Env, kind: OverviewKind): Promise
 export const findStudioChannel = async (env: Env, name: StudioChannel): Promise<string | undefined> =>
 	findGuildChannel(env, VENTURES[OVERVIEW_VENTURE].guildId, name);
 
+/** #media-announcements in a venture's server. */
+export const findMediaChannel = async (env: Env, venture: MediaVenture): Promise<string | undefined> =>
+	findGuildChannel(env, VENTURES[venture].guildId, MEDIA_CHANNEL.name);
+
 const findGuildChannel = async (env: Env, guildId: string, name: string): Promise<string | undefined> => {
 	const token = env.DISCORD_BOT_TOKEN;
 	if (!token) return undefined;
@@ -110,7 +117,7 @@ interface WantedChannel {
 	keepInCategory: boolean;
 }
 
-/** Every channel the bot needs, per venture server: each project's four, and the overview and studio channels in ideaSquared's. */
+/** Every channel the bot needs, per venture server: each project's four, #media-announcements, and the overview and studio channels in ideaSquared's. */
 const wantedChannels = (env: Env): Map<string, WantedChannel[]> => {
 	const wanted = new Map<string, WantedChannel[]>();
 	const add = (venture: string, channel: WantedChannel) => {
@@ -134,6 +141,7 @@ const wantedChannels = (env: Env): Map<string, WantedChannel[]> => {
 			add(OVERVIEW_VENTURE, { name: overviewChannelName(kind), category: OVERVIEW_CATEGORY, keepInCategory: false });
 	}
 	for (const [name, { category }] of Object.entries(STUDIO_CHANNELS)) add(OVERVIEW_VENTURE, { name, category, keepInCategory: false });
+	for (const venture of MEDIA_VENTURES) add(venture, { ...MEDIA_CHANNEL, keepInCategory: false });
 	return wanted;
 };
 

@@ -115,11 +115,14 @@ describe('venture channels', () => {
 			{ name: 'the-black-tower-releases', type: 0, parent_id: 'new-Releases', permission_overwrites: publicOverwrites },
 			{ name: 'the-black-tower-deployments', type: 0, parent_id: 'dev-cat', permission_overwrites: privateOverwrites },
 			{ name: 'the-black-tower-alerts', type: 0, parent_id: 'dev-cat', permission_overwrites: privateOverwrites },
+			// Copies of social posts go in the public Info category itself
+			{ name: 'media-announcements', type: 0, parent_id: 'info-cat', permission_overwrites: publicOverwrites },
 		]);
 		// The ideaSquared server's projects (no Releases or Info category there, so no -releases) and its overview channels
 		const parentCreated = createdIn(PARENT).map((c) => c.body.name);
 		expect(parentCreated).toContain('ideasquared-deployments');
 		expect(parentCreated).not.toContain('ideasquared-releases');
+		expect(parentCreated).not.toContain('media-announcements');
 		expect(parentCreated.some((name) => name.startsWith('gaminginit-'))).toBe(false);
 		// AdoptDontShop is a venture with its own server, so nothing of it is created in ideaSquared's
 		expect(parentCreated.some((name) => name.startsWith('ads-'))).toBe(false);
@@ -152,6 +155,8 @@ describe('venture channels', () => {
 			'#ideasquared-releases: no Releases category (or Info category to make it from) the bot can see in the ideaSquared server',
 		);
 
+		expect(postBody('logs-id').content).toContain('#media-announcements: no Info category the bot can see in the ideaSquared server');
+
 		// The next run finds them all and creates or moves nothing more.
 		const before = createdIn(GUILD).length + createdIn(PARENT).length;
 		await runCron();
@@ -173,6 +178,13 @@ describe('venture channels', () => {
 		expect(created().map((c) => c.body.name)).not.toContain('Releases');
 	});
 
+	it('leaves a #media-announcements channel made by hand where it is, and never makes one public without Info', async () => {
+		guildChannels = [dev, { id: 'media', name: 'media-announcements', type: 0, parent_id: 'dev-cat' }];
+		await runCron();
+		expect(moves()).toHaveLength(0);
+		expect(created().map((c) => c.body.name)).not.toContain('media-announcements');
+	});
+
 	it('the ping only announces, it creates nothing', async () => {
 		guildChannels.push({ id: 'mi-github', name: 'muck-in-github', type: 0 });
 		expect((await send('ping', { zen: 'z', hook_id: 1, ...base })).status).toBe(200);
@@ -190,7 +202,7 @@ describe('venture channels', () => {
 	it('creates nothing when the category is missing, so a private channel cannot come out public', async () => {
 		guildChannels = [info];
 		await runCron();
-		expect(created().map((c) => c.body.name)).toEqual(['Releases', 'muck-in-releases', 'the-black-tower-releases']);
+		expect(created().map((c) => c.body.name)).toEqual(['Releases', 'muck-in-releases', 'the-black-tower-releases', 'media-announcements']);
 		expect(postBody('logs-id').content).toContain('#muck-in-github: no Dev category the bot can see in the Wellyboot Games server');
 	});
 

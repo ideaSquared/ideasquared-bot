@@ -75,6 +75,12 @@ export const VENTURES: Record<string, Venture> = {
 	wellyboot: { name: 'Wellyboot Games', guildId: '1579228949731479734' },
 };
 
+// Ventures whose published social posts are copied to #media-announcements in their server (see media.ts). It is a
+// separate channel so the copies never crowd an announcements channel, and it is as public as the server's Info category.
+export const MEDIA_VENTURES = ['ideasquared', 'adoptdontshop', 'creatrgrid', 'wellyboot'] as const;
+export type MediaVenture = (typeof MEDIA_VENTURES)[number];
+export const MEDIA_CHANNEL = { name: 'media-announcements', category: 'Info' } as const;
+
 export const PROJECTS: Record<string, Project> = {
 	ads: { key: 'ADS', name: 'AdoptDontShop', repo: 'ideaSquared/adopt-dont-shop', venture: 'adoptdontshop' },
 	pairflix: { key: 'PAIRFLIX', name: 'Pairflix', venture: 'pairflix' },
