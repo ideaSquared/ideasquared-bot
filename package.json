@@ -20,17 +20,17 @@
     "prepare": "husky"
   },
   "devDependencies": {
-    "@cloudflare/vitest-plugin": "^1.10.3",
+    "@cloudflare/vitest-plugin": "^1.13.2",
     "@commitlint/cli": "^21.3.0",
     "@commitlint/config-conventional": "^21.3.0",
     "@eslint/js": "^10.0.1",
-    "eslint": "^10.16.0",
+    "eslint": "^10.17.0",
     "husky": "^9.1.7",
-    "prettier": "^3.10.2",
-    "typescript": "^7.0.2",
-    "typescript-eslint": "^8.74.0",
+    "prettier": "^3.10.3",
+    "typescript": "^7.1.2",
+    "typescript-eslint": "^8.77.0",
     "vitest": "^5.1.2",
-    "wrangler": "^4.171.0"
+    "wrangler": "^4.176.2"
   },
   "dependencies": {
     "@ideasquared/log": "https://github.com/ideaSquared/agent-idea/releases/download/log-v0.1.1/ideasquared-log-0.1.1.tgz",
