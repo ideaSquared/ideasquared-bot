@@ -45,15 +45,19 @@ PRs and issues are not copied. The channels are found by name in the ideaSquared
 
 ## Reports from scheduled tasks
 
-ideaSquared's scheduled tasks post a short report to `POST /report`. The channels are in the ideaSquared server's
-private **Dev** category (Finance for fin-ops), and the cron creates any that are missing:
+ideaSquared's scheduled tasks post a short report to `POST /report`. The channels are in the ideaSquared server, in a
+private **Management** category (Finance for fin-ops). The cron creates what is missing, starting the category with the
+**Dev** category's permissions, and moves a management channel back into it if it is anywhere else:
 
-| Channel                  | Gets                                        | Pings `@everyone` |
-| ------------------------ | ------------------------------------------- | ----------------- |
-| `#needs-you`             | problems and decisions waiting on the owner | yes               |
-| `#task-reports`          | routine results                             | no                |
-| `#social-ops`            | social planning and drafts                  | no                |
-| `#fin-ops-announcements` | the monthly bookkeeping result              | yes               |
+| Channel                  | Gets                                                            | Pings `@everyone` |
+| ------------------------ | --------------------------------------------------------------- | ----------------- |
+| `#needs-you`             | problems and decisions waiting on the owner                     | yes               |
+| `#to-review`             | pull requests and drafts that are ready for the owner to review | yes               |
+| `#weekly-digest`         | the weekly digest                                               | yes               |
+| `#security-ops`          | how many security findings there are, never what they are       | no                |
+| `#social-ops`            | social planning and drafts                                      | no                |
+| `#task-reports`          | routine results                                                 | no                |
+| `#fin-ops-announcements` | the monthly bookkeeping result                                  | yes               |
 
 ```json
 {
@@ -68,7 +72,7 @@ private **Dev** category (Finance for fin-ops), and the cron creates any that ar
 
 - `status` is `ok`, `attention` or `failed`. `task` is at most 100 characters and `summary` at most 300.
 - Requests carry `Authorization: Bearer <TASK_REPORT_SECRET>`. The scheduled tasks' environment adds that header, so no
-  task sees the secret. It can only post reports to these four channels.
+  task sees the secret. It can only post reports to these channels.
 - Never put a security finding's details, personal data or a secret in a report: say how many there are and link to it.
 - Responses: `200 {"ok": true}`; `400` invalid body (names the fields); `401` missing or wrong token; `502` Discord
   failed; `503` the secret is not configured or the channel does not exist yet. Failures are reported to `#bot-logs`.

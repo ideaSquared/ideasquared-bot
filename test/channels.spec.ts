@@ -135,11 +135,17 @@ describe('venture channels', () => {
 			['all-deployments', 'parent-dev'],
 			['all-alerts', 'parent-dev'],
 		]);
+		const management = ['needs-you', 'to-review', 'weekly-digest', 'security-ops', 'social-ops', 'task-reports'];
+		expect(createdIn(PARENT).find((c) => c.body.name === 'Management')?.body).toEqual({
+			name: 'Management',
+			type: 4,
+			permission_overwrites: parentDev.permission_overwrites,
+		});
 		expect(
 			createdIn(PARENT)
-				.filter((c) => ['needs-you', 'task-reports', 'social-ops'].includes(c.body.name))
-				.map((c) => c.body.parent_id),
-		).toEqual(['parent-dev', 'parent-dev', 'parent-dev']);
+				.filter((c) => management.includes(c.body.name))
+				.map((c) => [c.body.name, c.body.parent_id, c.body.permission_overwrites]),
+		).toEqual(management.map((name) => [name, 'new-Management', parentDev.permission_overwrites]));
 		// The fin-ops channels go in a Finance category made with the private Dev category's permissions
 		const parentOverwrites = parentDev.permission_overwrites;
 		expect(
@@ -183,6 +189,15 @@ describe('venture channels', () => {
 		await runCron();
 		expect(moves()).toHaveLength(0);
 		expect(created().map((c) => c.body.name)).not.toContain('media-announcements');
+	});
+
+	it('moves a management channel made in Dev into the Management category', async () => {
+		parentChannels.push({ id: 'ny', name: 'needs-you', type: 0, parent_id: 'parent-dev' });
+		await runCron();
+		expect(moves().map((c) => [c.url.split('/channels/')[1], c.body])).toEqual([
+			['ny', { parent_id: 'new-Management', lock_permissions: true }],
+		]);
+		expect(createdIn(PARENT).map((c) => c.body.name)).not.toContain('needs-you');
 	});
 
 	it('the ping only announces, it creates nothing', async () => {
