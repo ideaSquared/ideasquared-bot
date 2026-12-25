@@ -9,6 +9,7 @@ export type FinOpsBindings = { BOT_STATE?: KVNamespace };
 const REMINDER_DAY = 1;
 const REMINDER_MINUTE_OF_DAY = 18 * 60 + 40;
 const STATE_KEY = 'fin-ops-reminder';
+const KV_WRITE_INTERVAL_MS = 1100;
 
 const ukTime = new Intl.DateTimeFormat('en-GB', {
 	timeZone: 'Europe/London',
@@ -46,22 +47,39 @@ export const createReminder = (month: string, inboxUrl?: string) => ({
 	],
 });
 
+/** Forgets the saved month, so the next run tries again. Returns false when it stays saved. */
+const undoSave = async (kv: KVNamespace): Promise<boolean> => {
+	// KV allows one write per second to the same key.
+	await new Promise((resolve) => setTimeout(resolve, KV_WRITE_INTERVAL_MS));
+	return kv.delete(STATE_KEY).then(
+		() => true,
+		() => false,
+	);
+};
+
 export const sendBookkeepingReminder = async (env: Env, bindings: FinOpsBindings, now = new Date()): Promise<void> => {
 	const kv = bindings.BOT_STATE;
 	const token = env.DISCORD_BOT_TOKEN;
 	const month = reminderMonth(now);
 	if (!kv || !token || !month) return;
+	let willRetry = true;
 	try {
 		if ((await kv.get(STATE_KEY)) === month) return;
 		const channelId = await findStudioChannel(env, 'fin-ops-announcements');
 		if (!channelId) throw new Error('no #fin-ops-announcements channel yet');
-		await postToChannel(token, channelId, createReminder(month, env[FIN_OPS_INBOX_URL_ENV_VAR]));
+		// Saved before posting: if the save came second and failed, every run today would ping everyone again.
 		await kv.put(STATE_KEY, month);
+		try {
+			await postToChannel(token, channelId, createReminder(month, env[FIN_OPS_INBOX_URL_ENV_VAR]));
+		} catch (error) {
+			willRetry = await undoSave(kv);
+			throw error;
+		}
 	} catch (error) {
 		await logToBotLogs(
 			env,
 			'fin-ops-reminder-failed',
-			'Bookkeeping reminder could not be posted; it is retried every 5 minutes today',
+			`Bookkeeping reminder could not be posted; ${willRetry ? 'it is retried every 5 minutes today' : 'it will not be retried this month'}`,
 			error,
 		);
 	}

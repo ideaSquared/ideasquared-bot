@@ -9,6 +9,7 @@ const fakeKv = () => {
 	return {
 		get: async (k: string) => store.get(k) ?? null,
 		put: async (k: string, v: string) => void store.set(k, v),
+		delete: async (k: string) => void store.delete(k),
 	} as unknown as KVNamespace;
 };
 
@@ -74,6 +75,27 @@ describe('sendBookkeepingReminder', () => {
 		postStatus = 200;
 		await sendBookkeepingReminder(env, { BOT_STATE: kv }, new Date('2027-01-01T18:45:00Z'));
 		expect(postsTo('fin-id')).toHaveLength(2);
+	});
+
+	it('pings nobody while the month cannot be saved, then posts once', async () => {
+		const kv = fakeKv();
+		const put = vi.spyOn(kv, 'put').mockRejectedValue(new Error('KV is down'));
+		await sendBookkeepingReminder(env, { BOT_STATE: kv }, DUE);
+		await sendBookkeepingReminder(env, { BOT_STATE: kv }, new Date('2027-01-01T18:45:00Z'));
+		expect(postsTo('fin-id')).toHaveLength(0);
+		expect(postsTo('logs-id')[0].content).toContain('it is retried every 5 minutes today');
+		put.mockRestore();
+		await sendBookkeepingReminder(env, { BOT_STATE: kv }, new Date('2027-01-01T18:50:00Z'));
+		await sendBookkeepingReminder(env, { BOT_STATE: kv }, new Date('2027-01-01T18:55:00Z'));
+		expect(postsTo('fin-id')).toHaveLength(1);
+	});
+
+	it('says so when a failed post cannot be retried', async () => {
+		const kv = fakeKv();
+		vi.spyOn(kv, 'delete').mockRejectedValue(new Error('KV is down'));
+		postStatus = 403;
+		await sendBookkeepingReminder(env, { BOT_STATE: kv }, DUE);
+		expect(postsTo('logs-id')[0].content).toContain('will not be retried');
 	});
 
 	it('waits for the channel when it does not exist yet', async () => {
