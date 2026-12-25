@@ -118,9 +118,10 @@ The cron creates the category and both channels if they are missing. The categor
 permissions, so anyone who can see Dev can see it: tighten it in Discord before adding people who should not.
 
 On the 1st of each month at 18:40 UK time the bot posts a bookkeeping reminder for the month before. A failed post is
-reported to `#bot-logs` and retried every 5 minutes until the day ends; the month last posted is kept in `BOT_STATE`
-under `fin-ops-reminder`. To make the reminder link to the folder the files go in, set it as a secret (this repository
-is public): `pnpm exec wrangler secret put FIN_OPS_INBOX_URL`.
+reported to `#bot-logs` and retried every 5 minutes until the day ends. The month is saved in `BOT_STATE` under
+`fin-ops-reminder` before the post, so a failed save cannot ping everyone again and again; if the post fails, it is
+removed so the next run retries. To make the reminder link to the folder the files go in, set it as a secret (this
+repository is public): `pnpm exec wrangler secret put FIN_OPS_INBOX_URL`.
 
 ## Ventures
 
