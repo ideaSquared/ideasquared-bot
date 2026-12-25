@@ -64,6 +64,24 @@ describe('renderBoard', () => {
 	});
 });
 
+describe('renderBoard versions', () => {
+	const value = (...reports: ShipReport[]) => renderBoard(reports.reduce(applyReport, empty), new Date()).embeds[0]?.fields[0]?.value ?? '';
+
+	it('shows the live version, and the version of a failed attempt', () => {
+		const text = value(
+			report({ sha: LIVE, productVersion: 'v1.0.0-beta.3' }),
+			report({ outcome: 'failed', productVersion: 'v1.0.0-beta.4' }),
+		);
+		expect(text).toContain('**production** · v1.0.0-beta.3 · [`ad6b1d3`]');
+		expect(text).toContain('v1.0.0-beta.4 · [`505da45`]');
+	});
+
+	it('never shows the version that was rolled back as live', () => {
+		const text = value(report({ outcome: 'rolled-back', productVersion: 'v1.0.0-beta.4' }));
+		expect(text).toContain('**production** · [`ad6b1d3`]');
+	});
+});
+
 describe('renderBoard drift', () => {
 	const value = (...reports: ShipReport[]) => renderBoard(reports.reduce(applyReport, empty), new Date()).embeds[0]?.fields[0]?.value ?? '';
 

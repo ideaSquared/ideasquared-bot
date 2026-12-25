@@ -100,6 +100,15 @@ describe('POST /ship', () => {
 		]);
 	});
 
+	it('names the version in the title when the report has one', async () => {
+		await ship({ ...report, productVersion: 'v1.0.0-beta.3 + 5 commits' });
+		expect(posted()[0].embed.title).toBe('🚀 ideasquared-website v1.0.0-beta.3 + 5 commits shipped to production');
+	});
+
+	it('refuses a version that is not text', async () => {
+		expect((await ship({ ...report, productVersion: 3 })).status).toBe(400);
+	});
+
 	it('makes a rollback stand out with the reason', async () => {
 		await ship({
 			...report,
