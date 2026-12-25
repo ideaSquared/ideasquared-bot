@@ -17,6 +17,8 @@ export interface ShipReport {
 	actor: string;
 	at: string;
 	sha: string;
+	// The product's version, e.g. `v1.0.0-beta.3 + 5 commits`; missing when it has no published release.
+	productVersion?: string;
 	previousSha: string | null;
 	compareUrl: string | null;
 	runUrl: string;
@@ -44,6 +46,7 @@ export const invalidReason = (value: unknown): string | undefined => {
 	if (missing) return `${missing} must be a non-empty string`;
 	if (!isString(value.outcome) || !OUTCOMES.includes(value.outcome)) return 'unknown outcome';
 	if (Number.isNaN(Date.parse(value.at as string))) return 'at is not a date';
+	if (!isOptionalString(value.productVersion)) return 'productVersion must be a string';
 	if (value.previousSha !== null && !isString(value.previousSha)) return 'previousSha must be a string or null';
 	if (value.compareUrl !== null && !isString(value.compareUrl)) return 'compareUrl must be a string or null';
 	if (typeof value.totalCommits !== 'number') return 'totalCommits must be a number';
@@ -76,13 +79,15 @@ const COLORS: Record<ShipOutcome, number> = {
 	blocked: 0xe01e5a,
 };
 
-const titleOf = (r: ShipReport): string =>
-	({
-		shipped: `🚀 ${r.product} shipped to ${r.environment}`,
-		'rolled-back': `↩️ ${r.product} rolled back on ${r.environment}`,
-		failed: `❌ ${r.product} failed to ship to ${r.environment}`,
-		blocked: `⛔ ${r.product} blocked from ${r.environment}`,
-	})[r.outcome];
+const titleOf = (r: ShipReport): string => {
+	const name = r.productVersion ? `${r.product} ${r.productVersion}` : r.product;
+	return {
+		shipped: `🚀 ${name} shipped to ${r.environment}`,
+		'rolled-back': `↩️ ${name} rolled back on ${r.environment}`,
+		failed: `❌ ${name} failed to ship to ${r.environment}`,
+		blocked: `⛔ ${name} blocked from ${r.environment}`,
+	}[r.outcome];
+};
 
 const short = (sha: string): string => sha.slice(0, 7);
 const clip = (text: string, max: number): string => (text.length > max ? `${text.slice(0, max - 1)}…` : text);

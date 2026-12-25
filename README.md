@@ -171,7 +171,9 @@ Discord rate-limits is retried for up to 8 seconds.
 Repos that deploy with [ideaSquared/shipper](https://github.com/ideaSquared/shipper) send a signed report to
 `POST /ship` after every deploy, and when a deploy is blocked. The bot posts one embed to `<project>-deployments`:
 
-- the outcome in the title (shipped, rolled back, failed, blocked), linking to the Actions run;
+- the product, its version and the outcome in the title (shipped, rolled back, failed, blocked), linking to the Actions run;
+  shipper reads the version from the repo's GitHub Releases, e.g. `v1.0.0-beta.3`, or `v1.0.0-beta.3 + 5 commits`
+  for a commit past that release. Without a release the title has no version;
 - who shipped it and when (shown in each reader's own time zone);
 - the commit that was live before and the one now live, with a compare link and the newest ten commits;
 - each component's result, including why a rollback happened.
@@ -185,7 +187,7 @@ Once a repo deploys with shipper, untick **Deployment statuses** on its webhook,
 ### Live deploy board
 
 Every report also updates one message in `#ship-status` (`DISCORD_CHANNEL_SHIP_STATUS`): each product and
-environment, the commit live there, who shipped it and when. A failed, rolled-back or blocked attempt shows as an
+environment, the version (when it has one) and commit live there, who shipped it and when. A failed, rolled-back or blocked attempt shows as an
 extra line under the environment.
 
 - 🟢 shipped · 🟡 rolled back (the previous commit is shown as live) · 🔴 failed · ⛔ blocked (what was live stays live)

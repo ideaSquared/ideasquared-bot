@@ -8,7 +8,7 @@ export type BoardBindings = { SHIP_BOARD?: DurableObjectNamespace<ShipBoard> };
 
 const STATE_KEY = 'ship-board';
 
-type Attempt = { sha: string; at: string; actor: string; runUrl: string };
+type Attempt = { sha: string; version?: string; at: string; actor: string; runUrl: string };
 
 export type BoardEntry = {
 	product: string;
@@ -25,10 +25,11 @@ const emptyState = (): BoardState => ({ entries: {} });
 
 // Shipped: the new commit is live. Rolled back: the previous one still is. Failed or blocked: unchanged.
 const liveAfter = (report: ShipReport, before: Attempt | undefined): Attempt | undefined => {
-	const attempt = { sha: report.sha, at: report.at, actor: report.actor, runUrl: report.runUrl };
+	const attempt = { sha: report.sha, version: report.productVersion, at: report.at, actor: report.actor, runUrl: report.runUrl };
 	if (report.outcome === 'shipped') return attempt;
 	if (report.outcome === 'rolled-back' && report.previousSha && before?.sha !== report.previousSha) {
-		return { ...attempt, sha: report.previousSha };
+		// The report names the version that failed, not the one that is back.
+		return { ...attempt, sha: report.previousSha, version: undefined };
 	}
 	return before;
 };
@@ -41,24 +42,36 @@ export const applyReport = (state: BoardState, report: ShipReport): BoardState =
 		repository: report.repository,
 		environment: report.environment,
 		live: liveAfter(report, before?.live),
-		last: { sha: report.sha, at: report.at, actor: report.actor, runUrl: report.runUrl, outcome: report.outcome },
+		last: {
+			sha: report.sha,
+			version: report.productVersion,
+			at: report.at,
+			actor: report.actor,
+			runUrl: report.runUrl,
+			outcome: report.outcome,
+		},
 	};
 	return { ...state, entries: { ...state.entries, [key]: entry } };
 };
 
 const ICONS: Record<ShipOutcome, string> = { shipped: '🟢', 'rolled-back': '🟡', failed: '🔴', blocked: '⛔' };
+const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
 const short = (sha: string) => sha.slice(0, 7);
 const when = (iso: string) => `<t:${Math.floor(new Date(iso).getTime() / 1000)}:R>`;
 const commit = (repository: string, sha: string) => `[\`${short(sha)}\`](https://github.com/${repository}/commit/${sha})`;
 
+// The version, when known, before the commit it stands for.
+const running = (repository: string, a: Attempt) =>
+	a.version ? `${clip(a.version, 100)} · ${commit(repository, a.sha)}` : commit(repository, a.sha);
+
 const entryLines = (e: BoardEntry): string[] => {
 	const live = e.live
-		? `${ICONS[e.last.outcome]} **${e.environment}** · ${commit(e.repository, e.live.sha)} · by ${e.live.actor} ${when(e.live.at)}`
+		? `${ICONS[e.last.outcome]} **${e.environment}** · ${running(e.repository, e.live)} · by ${e.live.actor} ${when(e.live.at)}`
 		: `${ICONS[e.last.outcome]} **${e.environment}** · nothing shipped yet`;
 	if (e.last.outcome === 'shipped') return [live];
 	return [
 		live,
-		`└ last attempt [${e.last.outcome}](${e.last.runUrl}): ${commit(e.repository, e.last.sha)} by ${e.last.actor} ${when(e.last.at)}`,
+		`└ last attempt [${e.last.outcome}](${e.last.runUrl}): ${running(e.repository, e.last)} by ${e.last.actor} ${when(e.last.at)}`,
 	];
 };
 
@@ -74,8 +87,6 @@ const driftLines = (entries: readonly BoardEntry[]): string[] => {
 		`↕ production and staging differ · [compare](https://github.com/${repository}/compare/${short(prod.sha)}...${short(staging.sha)})`,
 	];
 };
-
-const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
 
 // A field value is at most 1024 characters. The environment lines are clipped, never the drift
 // line, so its compare link is never cut in half.
