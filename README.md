@@ -176,7 +176,9 @@ Repos that deploy with [ideaSquared/shipper](https://github.com/ideaSquared/ship
   for a commit past that release. Without a release the title has no version;
 - who shipped it and when (shown in each reader's own time zone);
 - the commit that was live before and the one now live, with a compare link and the newest ten commits;
-- each component's result, including why a rollback happened.
+- each component's result, including why a rollback happened. A report with more than ten components groups them by
+  status instead, failures and rollbacks first: each group shows its count and names its components, and a detail they all
+  share appears once. A group too long for Discord ends with how many were left out.
 
 The report's `project` must be a key of `PROJECTS`. Requests are checked with `X-Ship-Signature-256` (HMAC-SHA256
 of the body, like GitHub's webhook signature) using the `SHIP_NOTIFY_SECRET` secret. Set the same value as an org-level

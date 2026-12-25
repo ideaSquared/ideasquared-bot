@@ -112,6 +112,8 @@ const commitLines = (r: ShipReport): string[] => {
 const EMBED_TEXT_LIMIT = 5900;
 const MAX_FIELDS = 10;
 const MAX_FIELD_VALUE = 300;
+// Discord's own limit. A grouped report has at most four fields, so each can use all of it.
+const MAX_GROUP_VALUE = 1024;
 
 const STATUS_LABEL: Record<ComponentStatus, string> = {
 	deployed: '✅ Deployed',
@@ -119,6 +121,41 @@ const STATUS_LABEL: Record<ComponentStatus, string> = {
 	failed: '❌ Failed',
 	skipped: '⏭️ Skipped',
 };
+
+const componentFields = (r: ShipReport) =>
+	r.components.map((c) => ({
+		name: clip(c.name, 256),
+		value: clip([STATUS_LABEL[c.status], c.url, c.detail].filter(Boolean).join('\n'), MAX_FIELD_VALUE),
+		inline: r.components.length > 1,
+	}));
+
+// Joins as many items as fit in `max` characters and says how many were left out.
+const joinWithin = (items: string[], separator: string, max: number): string => {
+	const all = items.join(separator);
+	if (all.length <= max) return all;
+	const firstOf = (count: number) => [...items.slice(0, count), `…and ${items.length - count} more`].join(separator);
+	return firstOf(items.findIndex((_, i) => firstOf(i + 1).length > max));
+};
+
+const groupValue = (group: ShipReport['components']): string => {
+	const [{ detail }] = group;
+	if (group.some((c) => c.url || c.detail !== detail)) {
+		const lines = group.map((c) => clip([c.name, c.url, c.detail].filter(Boolean).join(' · '), MAX_FIELD_VALUE));
+		return joinWithin(lines, '\n', MAX_GROUP_VALUE);
+	}
+	const heading = detail ? `${clip(detail, MAX_FIELD_VALUE)}\n` : '';
+	const names = group.map((c) => clip(c.name, 256));
+	return heading + joinWithin(names, ', ', MAX_GROUP_VALUE - heading.length);
+};
+
+// What needs attention comes first.
+const GROUP_ORDER: readonly ComponentStatus[] = ['failed', 'rolled-back', 'deployed', 'skipped'];
+
+// One field per status, for reports with too many components to give each its own.
+const groupedFields = (r: ShipReport) =>
+	GROUP_ORDER.map((status) => ({ status, group: r.components.filter((c) => c.status === status) }))
+		.filter(({ group }) => group.length > 0)
+		.map(({ status, group }) => ({ name: `${STATUS_LABEL[status]} (${group.length})`, value: groupValue(group), inline: false }));
 
 // Automatic deploys are credited to "GitHub Actions", which is not a login: a profile URL built from it is
 // invalid and Discord rejects the whole message.
@@ -145,11 +182,7 @@ export const createShipEmbed = (r: ShipReport, project: Project) => {
 
 	const title = clip(r.breakGlass ? `🧨 ${titleOf(r)} (break glass)` : titleOf(r), 256);
 	const footer = clip(`${project.name} · ${r.repository}`, 2048);
-	const fields = r.components.slice(0, MAX_FIELDS).map((c) => ({
-		name: clip(c.name, 256),
-		value: clip([STATUS_LABEL[c.status], c.url, c.detail].filter(Boolean).join('\n'), MAX_FIELD_VALUE),
-		inline: r.components.length > 1,
-	}));
+	const fields = r.components.length > MAX_FIELDS ? groupedFields(r) : componentFields(r);
 	// Discord rejects an embed whose text adds up to more than 6000 characters; the description gets what is left.
 	const used = title.length + r.actor.length + footer.length + fields.reduce((n, f) => n + f.name.length + f.value.length, 0);
 	const descriptionBudget = Math.min(4096, EMBED_TEXT_LIMIT - used);

@@ -203,6 +203,95 @@ describe('POST /ship', () => {
 			expect(f.value.length).toBeLessThanOrEqual(1024);
 		});
 	});
+	describe('a report with more components than fit as one field each', () => {
+		const images = [
+			'service-gateway',
+			'service-auth',
+			'service-pets',
+			'service-rescue',
+			'service-applications',
+			'service-chat',
+			'service-notifications',
+			'service-moderation',
+			'service-matching',
+			'service-cms',
+			'service-audit',
+			'service-ops',
+			'app-admin',
+			'app-client',
+			'app-rescue',
+			'nginx',
+		];
+		type Component = { name: string; status: string; detail?: string; url?: string };
+		const unchanged = (name: string): Component => ({ name, status: 'skipped', detail: 'unchanged' });
+		const withChanges = (changes: Record<string, Omit<Component, 'name'>>) =>
+			images.map((name) => (changes[name] ? { name, ...changes[name] } : unchanged(name)));
+
+		it('groups them by status and names every one', async () => {
+			const deployed = { status: 'deployed', detail: 'healthy' };
+			await ship({ ...report, components: withChanges({ 'service-gateway': deployed, 'app-client': deployed }) });
+			const skipped = images.filter((name) => name !== 'service-gateway' && name !== 'app-client');
+			expect(posted()[0].embed.fields).toEqual([
+				{ name: '✅ Deployed (2)', value: 'healthy\nservice-gateway, app-client', inline: false },
+				{ name: '⏭️ Skipped (14)', value: `unchanged\n${skipped.join(', ')}`, inline: false },
+			]);
+		});
+
+		it('puts failures and rollbacks first with their details', async () => {
+			await ship({
+				...report,
+				outcome: 'failed',
+				components: withChanges({
+					'service-gateway': { status: 'deployed', detail: 'healthy' },
+					'service-auth': { status: 'rolled-back', detail: 'back on its previous version' },
+					'service-pets': { status: 'failed', detail: 'manual action needed' },
+					'app-client': { status: 'failed', detail: 'deploy stopped before its health was confirmed' },
+				}),
+			});
+			const { fields } = posted()[0].embed;
+			expect(fields.map((f) => f.name)).toEqual(['❌ Failed (2)', '↩️ Rolled back (1)', '✅ Deployed (1)', '⏭️ Skipped (12)']);
+			expect(fields[0].value).toBe('service-pets · manual action needed\napp-client · deploy stopped before its health was confirmed');
+			expect(fields[1].value).toBe('back on its previous version\nservice-auth');
+		});
+
+		it('keeps each link next to its component', async () => {
+			const components = withChanges({
+				'app-admin': { status: 'deployed', detail: 'healthy', url: 'https://admin.example.com' },
+				'app-client': { status: 'deployed', detail: 'healthy' },
+			});
+			await ship({ ...report, components });
+			expect(posted()[0].embed.fields[0].value).toBe('app-admin · https://admin.example.com · healthy\napp-client · healthy');
+		});
+
+		it('lists names alone when there is no detail', async () => {
+			await ship({ ...report, components: images.map((name) => ({ name, status: 'skipped' })) });
+			expect(posted()[0].embed.fields).toEqual([{ name: '⏭️ Skipped (16)', value: images.join(', '), inline: false }]);
+		});
+
+		it('still gives ten components a field each', async () => {
+			await ship({ ...report, components: images.slice(0, 10).map(unchanged) });
+			expect(posted()[0].embed.fields).toEqual(images.slice(0, 10).map((name) => ({ name, value: '⏭️ Skipped\nunchanged', inline: true })));
+		});
+
+		it.each([
+			['a shared detail', () => 'unchanged', ', '],
+			['their own details', (i: number) => `reason ${i}`, '\n'],
+		])('says how many are left out when a group with %s is too long', async (_, detail, separator) => {
+			const components = Array.from({ length: 60 }, (_, i) => ({
+				name: `component-${i}-${'x'.repeat(20)}`,
+				status: 'skipped',
+				detail: detail(i),
+			}));
+			await ship({ ...report, components });
+			const [{ name, value }] = posted()[0].embed.fields;
+			expect(name).toBe('⏭️ Skipped (60)');
+			expect(value.length).toBeLessThanOrEqual(1024);
+			const shown = components.filter((c) => value.includes(c.name)).length;
+			expect(shown).toBeGreaterThan(0);
+			expect(value.endsWith(`${separator}…and ${60 - shown} more`)).toBe(true);
+		});
+	});
+
 	it('links the author to their GitHub profile', async () => {
 		await ship(report);
 		const [{ embed }] = posted();
