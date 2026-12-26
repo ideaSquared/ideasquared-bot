@@ -92,8 +92,12 @@ const deployableAfter = (
 ): Deployable => {
 	const attempt = { sha: report.sha, at: report.at };
 	if (status === 'deployed') return { name, live: attempt };
-	// Left alone. An earlier rollback or failure stays: not touching an image does not fix it.
-	if (status === 'skipped') return before ?? { name };
+	if (status === 'skipped') {
+		// Already running this commit's image. A deploy only ships when every image is healthy, so that also settles
+		// an earlier rollback or failure, e.g. when a stopped deploy is run again. Any other outcome settles nothing.
+		if (before?.problem && report.outcome === 'shipped') return { name, live: attempt };
+		return before ?? { name };
+	}
 	return { ...before, name, problem: { status, ...attempt } };
 };
 

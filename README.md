@@ -204,7 +204,9 @@ A product whose report has more than ten components (today `ads`, one per contai
 `#ship-status` for each environment, "🚢 ads deployables · staging", with a line per deployable: the commit it is running
 and when that shipped. Commits fill in as images deploy; until then a line says "no change seen yet". The commit is where
 the image last changed: an unchanged image at an older commit is identical to one built from the newest. A rolled-back
-(🟡) or failed (🔴) image keeps its last known commit, and the mark stays until that image next deploys.
+(🟡) or failed (🔴) image keeps its last known commit. The mark stays until that image deploys, or until a deploy ships
+with the image unchanged: it is then healthy and running that deploy's version. The board only sees deploy reports, so a
+rollback workflow that sends none (`ads`' own `rollback.yml`) does not show here until the next deploy.
 
 ## Break-glass approvals
 
