@@ -1,19 +1,10 @@
 // Short reports from ideaSquared's scheduled tasks (POST /report), posted to one of the studio channels.
 import { z } from 'zod';
+import { Level, pingFor } from './ping';
 
 export const REPORT_SECRET_ENV_VAR = 'TASK_REPORT_SECRET';
 
-// The channels a report may go to, and whether a post there pings @everyone.
-const REPORT_CHANNELS = {
-	'needs-you': { ping: true },
-	'to-review': { ping: true },
-	'weekly-digest': { ping: true },
-	'security-ops': { ping: false },
-	'task-reports': { ping: false },
-	'social-ops': { ping: false },
-	'fin-ops-announcements': { ping: true },
-} as const;
-
+// The channels a report may go to.
 const Channel = z.enum(['needs-you', 'to-review', 'weekly-digest', 'security-ops', 'task-reports', 'social-ops', 'fin-ops-announcements']);
 
 export const ReportSchema = z.object({
@@ -33,13 +24,13 @@ const STYLES: Record<Report['status'], { emoji: string; color: number }> = {
 	failed: { emoji: '❌', color: 0xe01e5a },
 };
 
-export const createReportMessage = (report: Report) => {
-	const { ping } = REPORT_CHANNELS[report.channel];
+// A report never pings @everyone: that is for critical product alerts.
+export const reportLevel = (report: Report): Level => (report.status === 'ok' ? 'info' : 'warning');
+
+export const createReportMessage = (report: Report, teamRoleId?: string) => {
 	const style = STYLES[report.status];
 	return {
-		...(ping ? { content: '@everyone' } : {}),
-		// Discord ignores @everyone in content unless the message allows it.
-		allowed_mentions: { parse: ping ? ['everyone'] : [] },
+		...pingFor(reportLevel(report), teamRoleId),
 		embeds: [
 			{
 				title: `${style.emoji} ${report.task}`,

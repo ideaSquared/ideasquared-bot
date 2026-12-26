@@ -18,7 +18,7 @@ import {
 	overviewChannelName,
 	overviewEnvVar,
 } from './config';
-import { DISCORD_API, DiscordError, USER_AGENT } from './discord';
+import { DISCORD_API, DiscordError, USER_AGENT, logToBotLogs } from './discord';
 
 // A venture's channels are found by name in its Discord server, so a new project needs no channel IDs.
 // Found IDs are cached in BOT_STATE. The cron (ensureChannels) checks every channel every 5 minutes, recreates a
@@ -108,6 +108,31 @@ const findGuildChannel = async (env: Env, guildId: string, name: string): Promis
 	const channel = channels.find((c) => c.type === GUILD_TEXT && c.name === name);
 	if (channel) await kv?.put(cacheKey(guildId, name), channel.id, { expirationTtl: CACHE_TTL_SECONDS });
 	return channel?.id;
+};
+
+/**
+ * The venture's team role, found by the venture's name in its own server, e.g. @AdoptDontShop. Best effort: a missing
+ * role or a failed lookup is reported to #bot-logs and never stops the post.
+ */
+export const findTeamRole = async (env: Env, venture: string): Promise<string | undefined> => {
+	const token = env.DISCORD_BOT_TOKEN;
+	if (!token) return undefined;
+	const { guildId, name } = VENTURES[venture];
+	const kv = (env as unknown as KVBindings).BOT_STATE;
+	const key = `role:${guildId}:${name}`;
+	try {
+		const cached = await kv?.get(key);
+		if (cached) return cached;
+		const roles = await discord<{ id: string; name: string }[]>(token, `/guilds/${guildId}/roles`);
+		const role = roles.find((r) => r.name.toLowerCase() === name.toLowerCase());
+		if (role) await kv?.put(key, role.id, { expirationTtl: CACHE_TTL_SECONDS });
+		else await logToBotLogs(env, 'team-role-missing', `No @${name} role in the ${name} server, so its warnings ping nobody`);
+		return role?.id;
+	} catch (error) {
+		const reason = error instanceof DiscordError ? `HTTP ${error.status}` : 'request failed';
+		await logToBotLogs(env, 'team-role-lookup-failed', `Could not look up the @${name} role: ${reason}`);
+		return undefined;
+	}
 };
 
 interface WantedChannel {

@@ -1,7 +1,8 @@
 // Fin-ops: posts a bookkeeping reminder to #fin-ops-announcements in the ideaSquared server on the 1st of each month.
-import { findStudioChannel } from './channels';
-import { Env, FIN_OPS_INBOX_URL_ENV_VAR } from './config';
+import { findStudioChannel, findTeamRole } from './channels';
+import { Env, FIN_OPS_INBOX_URL_ENV_VAR, OVERVIEW_VENTURE } from './config';
 import { logToBotLogs, postToChannel } from './discord';
+import { pingFor } from './ping';
 
 export type FinOpsBindings = { BOT_STATE?: KVNamespace };
 
@@ -29,10 +30,8 @@ export const reminderMonth = (now: Date): string | undefined => {
 	return new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', month: 'long', year: 'numeric' }).format(lastMonth);
 };
 
-export const createReminder = (month: string, inboxUrl?: string) => ({
-	content: '@everyone',
-	// Discord ignores @everyone in content unless the message allows it.
-	allowed_mentions: { parse: ['everyone'] },
+export const createReminder = (month: string, inboxUrl?: string, teamRoleId?: string) => ({
+	...pingFor('warning', teamRoleId),
 	embeds: [
 		{
 			title: `📒 Bookkeeping for ${month}`,
@@ -67,10 +66,11 @@ export const sendBookkeepingReminder = async (env: Env, bindings: FinOpsBindings
 		if ((await kv.get(STATE_KEY)) === month) return;
 		const channelId = await findStudioChannel(env, 'fin-ops-announcements');
 		if (!channelId) throw new Error('no #fin-ops-announcements channel yet');
-		// Saved before posting: if the save came second and failed, every run today would ping everyone again.
+		// Saved before posting: if the save came second and failed, every run today would ping the team again.
 		await kv.put(STATE_KEY, month);
 		try {
-			await postToChannel(token, channelId, createReminder(month, env[FIN_OPS_INBOX_URL_ENV_VAR]));
+			const teamRoleId = await findTeamRole(env, OVERVIEW_VENTURE);
+			await postToChannel(token, channelId, createReminder(month, env[FIN_OPS_INBOX_URL_ENV_VAR], teamRoleId));
 		} catch (error) {
 			willRetry = await undoSave(kv);
 			throw error;

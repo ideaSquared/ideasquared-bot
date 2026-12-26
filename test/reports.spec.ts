@@ -26,6 +26,7 @@ beforeEach(() => {
 	postStatus = 200;
 	fetchMock = vi.fn(async (url: string) => {
 		if (url.endsWith('/guilds/1066068524109414473/channels')) return Response.json(channels);
+		if (url.endsWith('/guilds/1066068524109414473/roles')) return Response.json([{ id: 'team-id', name: 'ideaSquared' }]);
 		return url.includes('/channels/logs-id/') ? new Response('{}') : new Response('secret body', { status: postStatus });
 	});
 	globalThis.fetch = fetchMock as unknown as typeof fetch;
@@ -59,17 +60,20 @@ describe('POST /report', () => {
 		});
 	});
 
-	it.each([
-		['needs-you', true],
-		['to-review', true],
-		['weekly-digest', true],
-		['security-ops', false],
-		['fin-ops-announcements', true],
-		['social-ops', false],
-	])('#%s pings: %s', async (channel, ping) => {
-		expect((await send({ ...report, channel, status: 'attention' })).status).toBe(200);
-		expect(postsTo(`${channel}-id`)[0].allowed_mentions.parse).toEqual(ping ? ['everyone'] : []);
-		expect(postsTo(`${channel}-id`)[0].content).toBe(ping ? '@everyone' : undefined);
+	it.each(['needs-you', 'to-review', 'weekly-digest', 'security-ops', 'task-reports', 'social-ops', 'fin-ops-announcements'])(
+		'posts an ok report to #%s without pinging anyone',
+		async (channel) => {
+			expect((await send({ ...report, channel })).status).toBe(200);
+			expect(postsTo(`${channel}-id`)[0].allowed_mentions).toEqual({ parse: [] });
+			expect(postsTo(`${channel}-id`)[0].content).toBeUndefined();
+		},
+	);
+
+	it.each(['attention', 'failed'])('pings the ideaSquared team role, never @everyone, when the status is %s', async (status) => {
+		expect((await send({ ...report, channel: 'needs-you', status })).status).toBe(200);
+		const [message] = postsTo('needs-you-id');
+		expect(message.content).toBe('<@&team-id>');
+		expect(message.allowed_mentions).toEqual({ parse: [], roles: ['team-id'] });
 	});
 
 	it('refuses a missing or wrong token, and an unset secret', async () => {
