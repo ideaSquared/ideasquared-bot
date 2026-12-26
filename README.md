@@ -26,6 +26,8 @@ Events → channels (see `src/config.ts`):
 | shipper deploy reports (`POST /ship`)                               | `<project>-deployments`                            |
 | alerts (`/alert`, Alertmanager, GlitchTip)                          | `<project>-alerts` (private)                       |
 
+An alpha release (`v1.0.0-alpha.2`) goes to `<project>-github` only: one is cut on every staging deploy.
+
 Until a project's `-deployments` or `-alerts` channel exists, what would go there is posted to `<project>-github`,
 and `#bot-logs` notes it; the cron creates the channel within 5 minutes.
 
