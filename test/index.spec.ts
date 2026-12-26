@@ -100,6 +100,14 @@ describe('ideaSquared bot', () => {
 		expect(postedChannels().sort()).toEqual(['ads-github-id', 'ads-releases-id']);
 	});
 
+	it('keeps alpha releases out of the public releases channel, but not betas', async () => {
+		await send('/ads', 'release', { ...release, release: { tag_name: 'v1.0.0-alpha.2', html_url: 'u' } });
+		expect(postedChannels()).toEqual(['ads-github-id']);
+		fetchMock.mockClear();
+		await send('/ads', 'release', { ...release, release: { tag_name: 'v1.0.0-beta.1', html_url: 'u' } });
+		expect(postedChannels().sort()).toEqual(['ads-github-id', 'ads-releases-id']);
+	});
+
 	it('ignores non-published release actions', async () => {
 		await send('/ads', 'release', { ...release, action: 'created' });
 		expect(fetchMock).not.toHaveBeenCalled();

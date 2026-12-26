@@ -833,9 +833,13 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
 			return new Response('Check run ignored', { status: 200 });
 		}
 
-		const channels = await resolveChannels(env, project, EVENT_ROUTES[eventType]);
+		// An alpha is cut on every staging deploy: too many, and too early, for the public releases channel
+		const isAlpha = eventType === 'release' && /-alpha\.\d+$/.test(payload.release?.tag_name ?? '');
+		const routes = EVENT_ROUTES[eventType].filter((kind) => !(isAlpha && kind === 'releases'));
+
+		const channels = await resolveChannels(env, project, routes);
 		if (channels.length === 0) {
-			const msg = `No channels configured for ${project.name} ${eventType} (expected ${EVENT_ROUTES[eventType]
+			const msg = `No channels configured for ${project.name} ${eventType} (expected ${routes
 				.map((k) => channelHint(project, k))
 				.join(', ')})`;
 			await logToBotLogs(env, 'webhook-no-channels', msg);
@@ -843,7 +847,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
 		}
 
 		// Partial config: still deliver to what's configured, but flag what's missing
-		const missing = EVENT_ROUTES[eventType].filter((k) => !channels.some((c) => c.kind === k));
+		const missing = routes.filter((k) => !channels.some((c) => c.kind === k));
 		if (missing.length > 0) {
 			await logToBotLogs(
 				env,
