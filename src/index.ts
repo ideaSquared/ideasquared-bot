@@ -15,6 +15,7 @@ import {
 	OverviewKind,
 	PROJECTS,
 	Project,
+	OVERVIEW_VENTURE,
 	overviewChannelName,
 	secretEnvVar,
 } from './config';
@@ -25,6 +26,7 @@ import {
 	AlertSchema,
 	createAlertmanagerMessage,
 	createAlertMessage,
+	levelOf,
 	secretsMatch,
 	severityOf,
 	verifyBearer,
@@ -41,16 +43,25 @@ import {
 	breakGlassNamespace,
 	statusOf,
 } from './break-glass';
-import { channelHint, ensureChannels, findChannel, findMediaChannel, findOverviewChannel, findStudioChannel } from './channels';
+import {
+	channelHint,
+	ensureChannels,
+	findChannel,
+	findMediaChannel,
+	findOverviewChannel,
+	findStudioChannel,
+	findTeamRole,
+} from './channels';
 import { DiscordError, logToBotLogs, postToChannel } from './discord';
 import { DomainBindings, checkDomain } from './domain';
 import { FinOpsBindings, sendBookkeepingReminder } from './fin-ops';
 import { verifySignature } from './github';
 import { COMPONENT, InteractionSchema, PING, REPLY, isAdministrator, privateReply, verifyInteraction } from './interactions';
 import { log } from './log';
+import { Level } from './ping';
 import { MEDIA_SECRET_ENV_VAR, MEDIA_SEEN_TTL_SECONDS, MediaPostSchema, createMediaMessage, mediaSeenKey, mediaServerName } from './media';
 import { StatusBindings, checkGitHubStatus } from './github-status';
-import { REPORT_SECRET_ENV_VAR, ReportSchema, createReportMessage } from './reports';
+import { REPORT_SECRET_ENV_VAR, ReportSchema, createReportMessage, reportLevel } from './reports';
 import { SHIP_SECRET_ENV_VAR, SHIP_SIGNATURE_HEADER, ShipReport, createShipEmbed, invalidReason } from './ship';
 
 // Durable Object classes must be exported from the Worker's main module.
@@ -443,7 +454,7 @@ const handleAlert = async (request: Request, env: Env): Promise<Response> => {
 		return new Response(`Error: ${msg}`, { status: 500 });
 	}
 
-	const message = createAlertMessage(alert, project);
+	const message = createAlertMessage(alert, project, await teamRoleFor(env, project, alert.severity));
 	try {
 		await postToChannel(token, channelId, message);
 	} catch (error) {
@@ -484,7 +495,7 @@ const handleAlertmanager = async (request: Request, env: Env, projectKey: string
 		return new Response(`Error: ${msg}`, { status: 500 });
 	}
 
-	const message = createAlertmanagerMessage(payload, project);
+	const message = createAlertmanagerMessage(payload, project, await teamRoleFor(env, project, levelOf(payload)));
 	try {
 		await postToChannel(token, channelId, message);
 	} catch (error) {
@@ -528,7 +539,8 @@ const handleReport = async (request: Request, env: Env): Promise<Response> => {
 			await logToBotLogs(env, 'report-no-channel', `${msg}; the bot creates missing channels every 5 minutes`);
 			return new Response(`Error: ${msg}`, { status: 503 });
 		}
-		await postToChannel(token, channelId, createReportMessage(report));
+		const teamRoleId = reportLevel(report) === 'warning' ? await findTeamRole(env, OVERVIEW_VENTURE) : undefined;
+		await postToChannel(token, channelId, createReportMessage(report, teamRoleId));
 	} catch (error) {
 		// Status only: Discord's response body can echo the report.
 		const reason = error instanceof DiscordError ? `HTTP ${error.status}` : 'request failed';
@@ -665,6 +677,10 @@ const channelFor = async (env: Env, project: Project, kind: ChannelKind): Promis
 	);
 	return channelFor(env, project, fallback);
 };
+
+// The role a warning pings. Only looked up for a warning: nothing else mentions it.
+const teamRoleFor = async (env: Env, project: Project, level: Level): Promise<string | undefined> =>
+	level === 'warning' && project.venture ? findTeamRole(env, project.venture) : undefined;
 
 // Copies a post to the ideaSquared server's #all-<kind> overview channel, without pinging anyone (the project's own
 // channel already did). Best effort: a failure is reported to #bot-logs and never fails the request.

@@ -21,6 +21,7 @@ beforeEach(() => {
 	postStatus = 200;
 	fetchMock = vi.fn(async (url: string) => {
 		if (url.endsWith('/guilds/1066068524109414473/channels')) return Response.json(channels);
+		if (url.endsWith('/guilds/1066068524109414473/roles')) return Response.json([{ id: 'team-id', name: 'ideaSquared' }]);
 		return new Response('{}', { status: url.includes('/channels/fin-id/') ? postStatus : 200 });
 	});
 	globalThis.fetch = fetchMock as unknown as typeof fetch;
@@ -52,7 +53,8 @@ describe('sendBookkeepingReminder', () => {
 		const kv = fakeKv();
 		await sendBookkeepingReminder(env, { BOT_STATE: kv }, DUE);
 		await sendBookkeepingReminder(env, { BOT_STATE: kv }, new Date('2027-01-01T18:45:00Z'));
-		expect(postsTo('fin-id')).toEqual([createReminder('December 2026')]);
+		expect(postsTo('fin-id')).toEqual([createReminder('December 2026', undefined, 'team-id')]);
+		expect(postsTo('fin-id')[0].content).toBe('<@&team-id>');
 		await sendBookkeepingReminder(env, { BOT_STATE: kv }, new Date('2027-02-01T18:40:00Z'));
 		expect(postsTo('fin-id')).toHaveLength(2);
 	});

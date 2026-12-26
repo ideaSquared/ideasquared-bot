@@ -1,5 +1,6 @@
 // Short reports from ideaSquared's scheduled tasks (POST /report), posted to one of the studio channels.
 import { z } from 'zod';
+import { Level, pingFor } from './ping';
 
 export const REPORT_SECRET_ENV_VAR = 'TASK_REPORT_SECRET';
 
@@ -23,11 +24,13 @@ const STYLES: Record<Report['status'], { emoji: string; color: number }> = {
 	failed: { emoji: '❌', color: 0xe01e5a },
 };
 
-export const createReportMessage = (report: Report) => {
+// A report never pings @everyone: that is for critical product alerts.
+export const reportLevel = (report: Report): Level => (report.status === 'ok' ? 'info' : 'warning');
+
+export const createReportMessage = (report: Report, teamRoleId?: string) => {
 	const style = STYLES[report.status];
 	return {
-		// A report never pings anyone, whatever its text says.
-		allowed_mentions: { parse: [] },
+		...pingFor(reportLevel(report), teamRoleId),
 		embeds: [
 			{
 				title: `${style.emoji} ${report.task}`,

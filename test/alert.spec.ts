@@ -37,22 +37,26 @@ const send = async (payload: unknown, secret = SECRET, e: Record<string, string>
 
 type Message = {
 	content?: string;
-	allowed_mentions: { parse: string[] };
+	allowed_mentions: { parse: string[]; roles?: string[] };
 	embeds: { title: string; color: number; description?: string; footer: { text: string } }[];
 };
 
+let roles: { id: string; name: string }[] | null;
 let fetchMock: ReturnType<typeof vi.fn>;
 const posted = (): { channel: string; message: Message }[] =>
 	fetchMock.mock.calls
 		// Copies to the #all-* overview channels are checked in channels.spec.ts
-		.filter(([url]) => !String(url).includes('/channels/all-'))
+		.filter(([url]) => String(url).endsWith('/messages') && !String(url).includes('/channels/all-'))
 		.map(([url, init]) => ({
 			channel: String(url).split('/channels/')[1].split('/')[0],
 			message: JSON.parse(String((init as RequestInit).body)),
 		}));
 
 beforeEach(() => {
-	fetchMock = vi.fn(async () => new Response('{}', { status: 200 }));
+	roles = [{ id: 'team-id', name: 'CreatrGrid' }];
+	fetchMock = vi.fn(async (url: string) =>
+		url.endsWith('/guilds/1579228636274499697/roles') ? Response.json(roles) : new Response('{}', { status: 200 }),
+	);
 	globalThis.fetch = fetchMock as unknown as typeof fetch;
 });
 
@@ -80,15 +84,36 @@ describe('POST /alert', () => {
 		expect(message.embeds[0].footer.text).toBe('creatrgrid-api · CreatrGrid');
 	});
 
-	it('marks a warning amber without a ping and accepts an alert with only the required fields', async () => {
+	it('marks a warning amber, pings the team role and accepts an alert with only the required fields', async () => {
 		const res = await send({ project: 'creatrgrid', severity: 'warning', title: 'Slow syncs', extra: 'ignored' });
 		expect(res.status).toBe(200);
 		const [{ message }] = posted();
-		expect(message.content).toBeUndefined();
-		expect(message.allowed_mentions).toEqual({ parse: [] });
+		expect(message.content).toBe('<@&team-id>');
+		expect(message.allowed_mentions).toEqual({ parse: [], roles: ['team-id'] });
 		expect(message.embeds[0].title).toBe('⚠️ Slow syncs');
 		expect(message.embeds[0].color).toBe(0xecb22e);
 		expect(message.embeds[0].footer.text).toBe('CreatrGrid');
+	});
+
+	it('posts information without a ping or a role lookup', async () => {
+		expect((await send({ ...alert, severity: 'info', title: 'Sync finished' })).status).toBe(200);
+		const [{ message }] = posted();
+		expect(message.content).toBeUndefined();
+		expect(message.allowed_mentions).toEqual({ parse: [] });
+		expect(message.embeds[0].title).toBe('ℹ️ Sync finished');
+		expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith('/roles'))).toBe(false);
+	});
+
+	it.each([
+		['the team role does not exist', []],
+		['the role lookup fails', null],
+	])('still posts a warning, without a ping, when %s', async (_, found) => {
+		roles = found;
+		expect((await send({ ...alert, severity: 'warning' })).status).toBe(200);
+		const message = posted().find((p) => p.channel === 'cg-alerts-id')?.message;
+		expect(message?.content).toBeUndefined();
+		expect(message?.allowed_mentions).toEqual({ parse: [] });
+		expect(posted().find((p) => p.channel === 'logs-id')?.message.content).toContain('@CreatrGrid');
 	});
 
 	it('rejects a bad signature', async () => {
@@ -110,7 +135,7 @@ describe('POST /alert', () => {
 	});
 
 	it.each([
-		['an unknown severity', { ...alert, severity: 'info' }],
+		['an unknown severity', { ...alert, severity: 'debug' }],
 		['an empty title', { ...alert, title: '' }],
 		['a title over 200 characters', { ...alert, title: 'x'.repeat(201) }],
 		['details over 1500 characters', { ...alert, details: 'x'.repeat(1501) }],

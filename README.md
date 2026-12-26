@@ -34,11 +34,11 @@ and `#bot-logs` notes it; the cron creates the channel within 5 minutes.
 ideaSquared is the parent company, so its server gets a copy of the important posts from every project, in every
 venture, each naming its project:
 
-| Channel            | Gets                                                                                                       |
-| ------------------ | ---------------------------------------------------------------------------------------------------------- |
-| `#all-releases`    | published releases                                                                                         |
-| `#all-deployments` | deploy results (shipper reports, deployment statuses, Workers Builds)                                      |
-| `#all-alerts`      | alerts (`/alert`, Alertmanager, GlitchTip), without `@everyone`: the project's own channel pings if needed |
+| Channel            | Gets                                                                                                  |
+| ------------------ | ----------------------------------------------------------------------------------------------------- |
+| `#all-releases`    | published releases                                                                                    |
+| `#all-deployments` | deploy results (shipper reports, deployment statuses, Workers Builds)                                 |
+| `#all-alerts`      | alerts (`/alert`, Alertmanager, GlitchTip), without a ping: the project's own channel pings if needed |
 
 PRs and issues are not copied. The channels are found by name in the ideaSquared server (or pinned with
 `DISCORD_CHANNEL_ALL_RELEASES`, `_DEPLOYMENTS`, `_ALERTS`), and the cron creates missing ones in its **Dev** category. A failed or missing copy is reported to `#bot-logs` and never fails the request.
@@ -59,7 +59,8 @@ private **Management** category (Finance for fin-ops). The cron creates what is 
 | `#task-reports`          | routine results                                                 |
 | `#fin-ops-announcements` | the monthly bookkeeping result                                  |
 
-A report never pings anyone.
+An `ok` report pings nobody. An `attention` or `failed` report pings the `@ideaSquared` role. A report never pings
+`@everyone` (see [Who gets pinged](#who-gets-pinged)).
 
 ```json
 {
@@ -111,17 +112,17 @@ channel so that the copies do not crowd an announcements channel.
 
 The ideaSquared server has two money channels, in a **Finance** category:
 
-| Channel                  | Gets                                  |
-| ------------------------ | ------------------------------------- |
-| `#fin-ops-announcements` | posts by the bot, with an `@everyone` |
-| `#fin-ops-chat`          | conversation; the bot posts nothing   |
+| Channel                  | Gets                                     |
+| ------------------------ | ---------------------------------------- |
+| `#fin-ops-announcements` | posts by the bot, pinging `@ideaSquared` |
+| `#fin-ops-chat`          | conversation; the bot posts nothing      |
 
 The cron creates the category and both channels if they are missing. The category starts with the **Dev** category's
 permissions, so anyone who can see Dev can see it: tighten it in Discord before adding people who should not.
 
 On the 1st of each month at 18:40 UK time the bot posts a bookkeeping reminder for the month before. A failed post is
 reported to `#bot-logs` and retried every 5 minutes until the day ends. The month is saved in `BOT_STATE` under
-`fin-ops-reminder` before the post, so a failed save cannot ping everyone again and again; if the post fails, it is
+`fin-ops-reminder` before the post, so a failed save cannot ping the team again and again; if the post fails, it is
 removed so the next run retries. To make the reminder link to the folder the files go in, set it as a secret (this
 repository is public): `pnpm exec wrangler secret put FIN_OPS_INBOX_URL`.
 
@@ -231,11 +232,23 @@ Setup, once, after the bot is deployed:
    **General Information**, set **Interactions Endpoint URL** to
    `https://ideasquared-bot.idea-squared.workers.dev/discord/interactions` and save. Discord checks it as you save.
 
+## Who gets pinged
+
+| Level       | Examples                                                                       | Pings         |
+| ----------- | ------------------------------------------------------------------------------ | ------------- |
+| Information | an `info` alert, a resolved alert, an `ok` report                              | nobody        |
+| Warning     | a `warning` alert, an `attention` or `failed` report, the bookkeeping reminder | the team role |
+| Critical    | a `critical` alert                                                             | `@everyone`   |
+
+The team role has the venture's name (`VENTURES` in `src/config.ts`) and is in that venture's own server: `@AdoptDontShop`,
+`@Pairflix`, `@CreatrGrid`, `@Wellyboot Games` and `@ideaSquared`. The bot finds it by name and does not create it. If the
+role is missing, the message is still posted, without a ping, and `#bot-logs` says so.
+
 ## Alerts from products
 
 Products send operational alerts to `POST /alert` instead of keeping their own Discord webhook. The bot posts each
-alert to `<project>-alerts` (private) as an embed titled with 🚨 (critical, red) or ⚠️ (warning, amber), the details
-as the description and the source and project in the footer. Only a critical alert mentions `@everyone`.
+alert to `<project>-alerts` (private) as an embed titled with 🚨 (critical, red), ⚠️ (warning, amber) or ℹ️ (info, blue), the details
+as the description and the source and project in the footer. A critical alert mentions `@everyone` and a warning the team role.
 
 ```json
 {
@@ -247,8 +260,8 @@ as the description and the source and project in the footer. Only a critical ale
 }
 ```
 
-- `project` must be a key of `PROJECTS`, `severity` is `critical` or `warning`, `title` is 1-200 characters; unknown keys are ignored.
-- For the `@everyone` mention to ping, the bot needs **Mention @everyone, @here, and All Roles** in each
+- `project` must be a key of `PROJECTS`, `severity` is `critical`, `warning` or `info`, `title` is 1-200 characters; unknown keys are ignored.
+- For an `@everyone` or role mention to ping, the bot needs **Mention @everyone, @here, and All Roles** in each
   `<project>-alerts` channel (as well as View Channel, Send Messages and Embed Links). Without it Discord still
   posts the alert, and `/alert` still answers 200, but nobody is notified.
 - Requests are checked with `X-Alert-Signature-256: sha256=<hex>` (HMAC-SHA256 of the raw body, like `/ship`) using the
@@ -261,7 +274,8 @@ as the description and the source and project in the footer. Only a critical ale
 Alertmanager cannot sign a body, so it posts its standard webhook JSON to `POST /alert/alertmanager/<project>` with
 `Authorization: Bearer <ALERT_SECRET>` (`http_config.authorization` with a `credentials_file` in `webhook_configs`).
 
-- Firing: 🚨 with an `@everyone` mention when the group's `severity` label is `critical`; ⚠️ with no ping otherwise.
+- Firing: 🚨 with an `@everyone` mention when the group's `severity` label is `critical`; ℹ️ with no ping when it is `info`; ⚠️ with
+  the team role otherwise.
   The title is `Firing: <alertname>`, followed by `(<env>)` when the group has an `env` label (for example
   `staging`); each alert's `summary`, `description` and `runbook` annotations make the description. A `runbook`
   that is a path such as `docs/runbooks/x.md` becomes a link into the project's repository (`repo` in

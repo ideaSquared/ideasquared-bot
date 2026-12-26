@@ -1,14 +1,15 @@
-// Operational alerts from ideaSquared products, posted to the project's alerts channel. Only critical alerts ping
-// @everyone (for Alertmanager, only while firing); warnings post the same embed without a ping.
+// Operational alerts from ideaSquared products, posted to the project's alerts channel. Critical alerts ping
+// @everyone, warnings ping the venture's team role and information pings nobody (see ping.ts).
 import { z } from 'zod';
 import { Project } from './config';
+import { Level, pingFor } from './ping';
 
 export const ALERT_SECRET_ENV_VAR = 'ALERT_SECRET';
 export const ALERT_SIGNATURE_HEADER = 'X-Alert-Signature-256';
 
 export const AlertSchema = z.object({
 	project: z.string(),
-	severity: z.enum(['critical', 'warning']),
+	severity: z.enum(['critical', 'warning', 'info']),
 	title: z.string().min(1).max(200),
 	details: z.string().max(1500).optional(),
 	source: z.string().max(100).optional(),
@@ -19,12 +20,11 @@ export type Alert = z.infer<typeof AlertSchema>;
 const STYLES: Record<Alert['severity'], { emoji: string; color: number }> = {
 	critical: { emoji: '🚨', color: 0xe01e5a },
 	warning: { emoji: '⚠️', color: 0xecb22e },
+	info: { emoji: 'ℹ️', color: 0x2b82ea },
 };
 
-export const createAlertMessage = (alert: Alert, project: Project) => ({
-	...(alert.severity === 'critical' ? { content: '@everyone' } : {}),
-	// Discord ignores @everyone in content unless the message allows it.
-	allowed_mentions: { parse: alert.severity === 'critical' ? ['everyone'] : [] },
+export const createAlertMessage = (alert: Alert, project: Project, teamRoleId?: string) => ({
+	...pingFor(alert.severity, teamRoleId),
 	embeds: [
 		{
 			title: `${STYLES[alert.severity].emoji} ${alert.title}`,
@@ -71,15 +71,18 @@ const envSuffix = (payload: AlertmanagerPayload): string => {
 	return env && ENV_NAME.test(env) ? ` (${env})` : '';
 };
 
-export const severityOf = (payload: AlertmanagerPayload): Alert['severity'] =>
-	payload.commonLabels.severity === 'critical' ? 'critical' : 'warning';
+// Anything that is not marked critical or info is a warning.
+export const severityOf = (payload: AlertmanagerPayload): Alert['severity'] => {
+	const { severity } = payload.commonLabels;
+	return severity === 'critical' || severity === 'info' ? severity : 'warning';
+};
 
-// Only a critical firing alert pings @everyone; a warning firing alert and a resolved alert post the same embed
-// without a ping, so noisy warnings and recoveries don't wake anyone.
-export const createAlertmanagerMessage = (payload: AlertmanagerPayload, project: Project) => {
+// A resolved alert is information, whatever its severity was while firing.
+export const levelOf = (payload: AlertmanagerPayload): Level => (payload.status === 'firing' ? severityOf(payload) : 'info');
+
+export const createAlertmanagerMessage = (payload: AlertmanagerPayload, project: Project, teamRoleId?: string) => {
 	const firing = payload.status === 'firing';
 	const severity = severityOf(payload);
-	const ping = firing && severity === 'critical';
 	const style = firing ? STYLES[severity] : RESOLVED;
 	const name = payload.commonLabels.alertname ?? payload.alerts[0]?.labels.alertname ?? 'Alert';
 	const details = payload.alerts
@@ -87,8 +90,7 @@ export const createAlertmanagerMessage = (payload: AlertmanagerPayload, project:
 		.filter(Boolean)
 		.join('\n\n');
 	return {
-		...(ping ? { content: '@everyone' } : {}),
-		allowed_mentions: { parse: ping ? ['everyone'] : [] },
+		...pingFor(levelOf(payload), teamRoleId),
 		embeds: [
 			{
 				title: `${style.emoji} ${firing ? 'Firing' : 'Resolved'}: ${name}${envSuffix(payload)}`.slice(0, 256),

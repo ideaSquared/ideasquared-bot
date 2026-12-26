@@ -43,7 +43,7 @@ const send = (payload: unknown, auth: string | null = `Bearer ${SECRET}`, projec
 
 type Message = {
 	content?: string;
-	allowed_mentions: { parse: string[] };
+	allowed_mentions: { parse: string[]; roles?: string[] };
 	embeds: { title: string; color: number; description?: string; footer: { text: string } }[];
 };
 
@@ -51,14 +51,18 @@ let fetchMock: ReturnType<typeof vi.fn>;
 const posted = (): { channel: string; message: Message }[] =>
 	fetchMock.mock.calls
 		// Copies to the #all-* overview channels are checked in channels.spec.ts
-		.filter(([url]) => !String(url).includes('/channels/all-'))
+		.filter(([url]) => String(url).endsWith('/messages') && !String(url).includes('/channels/all-'))
 		.map(([url, init]) => ({
 			channel: String(url).split('/channels/')[1].split('/')[0],
 			message: JSON.parse(String((init as RequestInit).body)),
 		}));
 
 beforeEach(() => {
-	fetchMock = vi.fn(async () => new Response('{}', { status: 200 }));
+	fetchMock = vi.fn(async (url: string) =>
+		url.endsWith('/guilds/1579227789201121361/roles')
+			? Response.json([{ id: 'team-id', name: 'AdoptDontShop' }])
+			: new Response('{}', { status: 200 }),
+	);
 	globalThis.fetch = fetchMock as unknown as typeof fetch;
 });
 
@@ -110,13 +114,21 @@ describe('POST /alert/alertmanager/:project', () => {
 		expect(posted()[0].message.embeds[0].title).toBe('⚠️ Firing: HighLatency');
 	});
 
-	it('posts a warning firing alert without pinging anyone', async () => {
+	it('pings the team role for a warning firing alert', async () => {
 		await send({ ...firing, commonLabels: { alertname: 'HighGrpcErrorRate', severity: 'warning' } });
 		const [{ channel, message }] = posted();
 		expect(channel).toBe('ads-alerts-id');
+		expect(message.content).toBe('<@&team-id>');
+		expect(message.allowed_mentions).toEqual({ parse: [], roles: ['team-id'] });
+		expect(message.embeds[0].title).toBe('⚠️ Firing: HighGrpcErrorRate');
+	});
+
+	it('posts an info firing alert without pinging anyone', async () => {
+		await send({ ...firing, commonLabels: { alertname: 'BackupDone', severity: 'info' } });
+		const [{ message }] = posted();
 		expect(message.content).toBeUndefined();
 		expect(message.allowed_mentions).toEqual({ parse: [] });
-		expect(message.embeds[0].title).toBe('⚠️ Firing: HighGrpcErrorRate');
+		expect(message.embeds[0].title).toBe('ℹ️ Firing: BackupDone');
 	});
 
 	it('posts a resolved alert without pinging anyone', async () => {
