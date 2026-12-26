@@ -49,6 +49,9 @@ const info = { id: 'info-cat', name: 'Info', type: 4, permission_overwrites: pub
 type Channel = { id: string; name: string; type: number; parent_id?: string; permission_overwrites?: unknown[] };
 let guildChannels: Channel[];
 let parentChannels: Channel[];
+// Servers that already have the Team role; creating one in a server listed in roleRefused fails with a 403
+let rolesIn: string[];
+let roleRefused: string[];
 const parentDev = { id: 'parent-dev', name: 'dev', type: 4, permission_overwrites: [{ id: PARENT, type: 0, allow: '0', deny: '1024' }] };
 let fetchMock: ReturnType<typeof vi.fn>;
 
@@ -70,7 +73,16 @@ const postBody = (channel: string) => calls().find((c) => c.url.includes(`/chann
 beforeEach(() => {
 	guildChannels = [dev, info];
 	parentChannels = [parentDev];
+	rolesIn = [GUILD, PARENT];
+	roleRefused = [];
 	fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+		const roleGuild = /\/guilds\/(\d+)\/roles$/.exec(url)?.[1];
+		if (roleGuild && init?.method === 'POST') {
+			return roleRefused.includes(roleGuild)
+				? new Response('{}', { status: 403 })
+				: Response.json({ id: `new-${roleGuild}`, name: 'Team' });
+		}
+		if (roleGuild) return Response.json(rolesIn.includes(roleGuild) ? [{ id: `team-${roleGuild}`, name: 'team' }] : []);
 		const guild = /\/guilds\/(\d+)\/channels$/.exec(url)?.[1];
 		if (guild) {
 			const channels = guild === GUILD ? guildChannels : parentChannels;
@@ -302,5 +314,26 @@ describe('ideaSquared overview channels', () => {
 		expect((await send('deployment_status', deploy)).status).toBe(200);
 		expect(postBody('logs-id').content).toContain('#all-deployments');
 		expect(createdIn(PARENT)).toHaveLength(0);
+	});
+});
+
+describe('team roles', () => {
+	const roleCreates = () => calls().filter((c) => c.method === 'POST' && c.url.endsWith('/roles'));
+
+	it('creates the Team role, with no permissions, only in servers that lack it', async () => {
+		await runCron();
+		expect(roleCreates()).toHaveLength(3);
+		expect(roleCreates().some((c) => c.url.includes(GUILD) || c.url.includes(PARENT))).toBe(false);
+		expect(roleCreates()[0].body).toEqual({ name: 'Team', permissions: '0' });
+	});
+
+	it('says which permission is missing when Discord refuses', async () => {
+		rolesIn = [PARENT];
+		roleRefused = [GUILD];
+		await runCron();
+		const logged = calls().filter((c) => c.url.includes('/channels/logs-id/'));
+		expect(
+			logged.some((c) => c.body.content.includes('@Team role in the Wellyboot Games server: the bot needs the Manage Roles permission')),
+		).toBe(true);
 	});
 });

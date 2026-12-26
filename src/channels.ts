@@ -12,6 +12,7 @@ import {
 	Project,
 	STUDIO_CHANNELS,
 	StudioChannel,
+	TEAM_ROLE,
 	VENTURES,
 	channelEnvVar,
 	channelName,
@@ -110,29 +111,61 @@ const findGuildChannel = async (env: Env, guildId: string, name: string): Promis
 	return channel?.id;
 };
 
+interface GuildRole {
+	id: string;
+	name: string;
+}
+
+const roleKey = (guildId: string) => `role:${guildId}:${TEAM_ROLE}`;
+
+const fetchTeamRole = async (token: string, guildId: string): Promise<GuildRole | undefined> =>
+	(await discord<GuildRole[]>(token, `/guilds/${guildId}/roles`)).find((r) => r.name.toLowerCase() === TEAM_ROLE.toLowerCase());
+
 /**
- * The venture's team role, found by the venture's name in its own server, e.g. @AdoptDontShop. Best effort: a missing
- * role or a failed lookup is reported to #bot-logs and never stops the post.
+ * The @Team role in a venture's server. Best effort: a missing role (the cron creates it, see ensureTeamRoles) or a
+ * failed lookup is reported to #bot-logs and never stops the post.
  */
 export const findTeamRole = async (env: Env, venture: string): Promise<string | undefined> => {
 	const token = env.DISCORD_BOT_TOKEN;
 	if (!token) return undefined;
-	const { guildId, name } = VENTURES[venture];
+	const { guildId, name: server } = VENTURES[venture];
 	const kv = (env as unknown as KVBindings).BOT_STATE;
-	const key = `role:${guildId}:${name}`;
 	try {
-		const cached = await kv?.get(key);
+		const cached = await kv?.get(roleKey(guildId));
 		if (cached) return cached;
-		const roles = await discord<{ id: string; name: string }[]>(token, `/guilds/${guildId}/roles`);
-		const role = roles.find((r) => r.name.toLowerCase() === name.toLowerCase());
-		if (role) await kv?.put(key, role.id, { expirationTtl: CACHE_TTL_SECONDS });
-		else await logToBotLogs(env, 'team-role-missing', `No @${name} role in the ${name} server, so its warnings ping nobody`);
+		const role = await fetchTeamRole(token, guildId);
+		if (role) await kv?.put(roleKey(guildId), role.id, { expirationTtl: CACHE_TTL_SECONDS });
+		else await logToBotLogs(env, 'team-role-missing', `No @${TEAM_ROLE} role in the ${server} server yet, so a warning pinged nobody`);
 		return role?.id;
 	} catch (error) {
 		const reason = error instanceof DiscordError ? `HTTP ${error.status}` : 'request failed';
-		await logToBotLogs(env, 'team-role-lookup-failed', `Could not look up the @${name} role: ${reason}`);
+		await logToBotLogs(env, 'team-role-lookup-failed', `Could not look up the @${TEAM_ROLE} role in the ${server} server: ${reason}`);
 		return undefined;
 	}
+};
+
+/**
+ * Creates the @Team role in any venture server that lacks it, with no permissions of its own, and caches every role's
+ * ID. Runs from the cron, so two warnings can never create it twice. Returns what could not be set up, for #bot-logs.
+ */
+export const ensureTeamRoles = async (env: Env): Promise<string[]> => {
+	const token = env.DISCORD_BOT_TOKEN;
+	if (!token) return [];
+	const kv = (env as unknown as KVBindings).BOT_STATE;
+	const problems: string[] = [];
+	for (const { guildId, name: server } of Object.values(VENTURES)) {
+		try {
+			const role =
+				(await fetchTeamRole(token, guildId)) ??
+				(await discord<GuildRole>(token, `/guilds/${guildId}/roles`, 'POST', { name: TEAM_ROLE, permissions: '0' }));
+			if (kv && (await kv.get(roleKey(guildId))) !== role.id) await kv.put(roleKey(guildId), role.id, { expirationTtl: CACHE_TTL_SECONDS });
+		} catch (error) {
+			const status = error instanceof DiscordError ? error.status : undefined;
+			const reason = status === 403 ? 'the bot needs the Manage Roles permission' : status ? `HTTP ${status}` : 'request failed';
+			problems.push(`@${TEAM_ROLE} role in the ${server} server: ${reason}`);
+		}
+	}
+	return problems;
 };
 
 interface WantedChannel {

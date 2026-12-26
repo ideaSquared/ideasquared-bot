@@ -21,7 +21,7 @@ beforeEach(() => {
 	postStatus = 200;
 	fetchMock = vi.fn(async (url: string) => {
 		if (url.endsWith('/guilds/1066068524109414473/channels')) return Response.json(channels);
-		if (url.endsWith('/guilds/1066068524109414473/roles')) return Response.json([{ id: 'team-id', name: 'ideaSquared' }]);
+		if (url.endsWith('/guilds/1066068524109414473/roles')) return Response.json([{ id: 'team-id', name: 'Team' }]);
 		return new Response('{}', { status: url.includes('/channels/fin-id/') ? postStatus : 200 });
 	});
 	globalThis.fetch = fetchMock as unknown as typeof fetch;

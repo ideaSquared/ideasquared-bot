@@ -46,6 +46,7 @@ import {
 import {
 	channelHint,
 	ensureChannels,
+	ensureTeamRoles,
 	findChannel,
 	findMediaChannel,
 	findOverviewChannel,
@@ -704,10 +705,11 @@ const postToOverview = async (env: Env, token: string, kind: OverviewKind, body:
 	}
 };
 
-// Cron: creates missing project and overview channels; what could not be set up goes to #bot-logs.
+// Cron: creates missing project and overview channels and team roles; what could not be set up goes to #bot-logs.
 const setUpChannels = async (env: Env): Promise<void> => {
-	const problems = await ensureChannels(env);
-	if (problems.length > 0) await logToBotLogs(env, 'channel-setup-failed', `Could not set up channels:\n- ${problems.join('\n- ')}`);
+	const problems = [...(await ensureChannels(env)), ...(await ensureTeamRoles(env))];
+	if (problems.length > 0)
+		await logToBotLogs(env, 'channel-setup-failed', `Could not set up channels or roles:\n- ${problems.join('\n- ')}`);
 };
 
 const resolveChannels = async (env: Env, project: Project, kinds: ChannelKind[]): Promise<{ kind: ChannelKind; id: string }[]> => {

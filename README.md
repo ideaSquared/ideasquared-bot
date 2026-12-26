@@ -59,7 +59,7 @@ private **Management** category (Finance for fin-ops). The cron creates what is 
 | `#task-reports`          | routine results                                                 |
 | `#fin-ops-announcements` | the monthly bookkeeping result                                  |
 
-An `ok` report pings nobody. An `attention` or `failed` report pings the `@ideaSquared` role. A report never pings
+An `ok` report pings nobody. An `attention` or `failed` report pings `@Team` in the ideaSquared server. A report never pings
 `@everyone` (see [Who gets pinged](#who-gets-pinged)).
 
 ```json
@@ -112,10 +112,10 @@ channel so that the copies do not crowd an announcements channel.
 
 The ideaSquared server has two money channels, in a **Finance** category:
 
-| Channel                  | Gets                                     |
-| ------------------------ | ---------------------------------------- |
-| `#fin-ops-announcements` | posts by the bot, pinging `@ideaSquared` |
-| `#fin-ops-chat`          | conversation; the bot posts nothing      |
+| Channel                  | Gets                                |
+| ------------------------ | ----------------------------------- |
+| `#fin-ops-announcements` | posts by the bot, pinging `@Team`   |
+| `#fin-ops-chat`          | conversation; the bot posts nothing |
 
 The cron creates the category and both channels if they are missing. The category starts with the **Dev** category's
 permissions, so anyone who can see Dev can see it: tighten it in Discord before adding people who should not.
@@ -151,7 +151,7 @@ with the **Info** category's permissions, and moves every `-releases` channel in
 `BOT_STATE`. Without the category the channel is not created, and `#bot-logs` says what is missing. A
 `DISCORD_CHANNEL_<KEY>_<KIND>` env var, if set, still wins over the lookup.
 
-The bot needs **View Channel** and **Manage Channels** in the venture server, plus the permissions below for posting.
+The bot needs **View Channel**, **Manage Channels** and **Manage Roles** in the venture server, plus the permissions below for posting.
 
 New venture:
 
@@ -236,21 +236,21 @@ Setup, once, after the bot is deployed:
 
 ## Who gets pinged
 
-| Level       | Examples                                                                       | Pings         |
-| ----------- | ------------------------------------------------------------------------------ | ------------- |
-| Information | an `info` alert, a resolved alert, an `ok` report                              | nobody        |
-| Warning     | a `warning` alert, an `attention` or `failed` report, the bookkeeping reminder | the team role |
-| Critical    | a `critical` alert                                                             | `@everyone`   |
+| Level       | Examples                                                                       | Pings       |
+| ----------- | ------------------------------------------------------------------------------ | ----------- |
+| Information | an `info` alert, a resolved alert, an `ok` report                              | nobody      |
+| Warning     | a `warning` alert, an `attention` or `failed` report, the bookkeeping reminder | `@Team`     |
+| Critical    | a `critical` alert                                                             | `@everyone` |
 
-The team role has the venture's name (`VENTURES` in `src/config.ts`) and is in that venture's own server: `@AdoptDontShop`,
-`@Pairflix`, `@CreatrGrid`, `@Wellyboot Games` and `@ideaSquared`. The bot finds it by name and does not create it. If the
-role is missing, the message is still posted, without a ping, and `#bot-logs` says so.
+The team role is called `Team` in every venture's server (`TEAM_ROLE` in `src/config.ts`). The cron creates it if it is
+missing, with no permissions of its own, which needs **Manage Roles**. Add people to it by hand. Until it exists, a warning
+is still posted, without a ping, and `#bot-logs` says so.
 
 ## Alerts from products
 
 Products send operational alerts to `POST /alert` instead of keeping their own Discord webhook. The bot posts each
 alert to `<project>-alerts` (private) as an embed titled with 🚨 (critical, red), ⚠️ (warning, amber) or ℹ️ (info, blue), the details
-as the description and the source and project in the footer. A critical alert mentions `@everyone` and a warning the team role.
+as the description and the source and project in the footer. A critical alert mentions `@everyone` and a warning `@Team`.
 
 ```json
 {
@@ -277,7 +277,7 @@ Alertmanager cannot sign a body, so it posts its standard webhook JSON to `POST 
 `Authorization: Bearer <ALERT_SECRET>` (`http_config.authorization` with a `credentials_file` in `webhook_configs`).
 
 - Firing: 🚨 with an `@everyone` mention when the group's `severity` label is `critical`; ℹ️ with no ping when it is `info`; ⚠️ with
-  the team role otherwise.
+  `@Team` otherwise.
   The title is `Firing: <alertname>`, followed by `(<env>)` when the group has an `env` label (for example
   `staging`); each alert's `summary`, `description` and `runbook` annotations make the description. A `runbook`
   that is a path such as `docs/runbooks/x.md` becomes a link into the project's repository (`repo` in

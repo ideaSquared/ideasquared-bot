@@ -80,6 +80,9 @@ export const VENTURES: Record<string, Venture> = {
 	wellyboot: { name: 'Wellyboot Games', guildId: '1579228949731479734' },
 };
 
+// The role a warning pings, in every venture's server. The cron creates it if it is missing; people are added by hand.
+export const TEAM_ROLE = 'Team';
+
 // Ventures whose published social posts are copied to #media-announcements in their server (see media.ts). It is a
 // separate channel so the copies never crowd an announcements channel, and it is as public as the server's Info category.
 export const MEDIA_VENTURES = ['ideasquared', 'adoptdontshop', 'creatrgrid', 'wellyboot'] as const;
