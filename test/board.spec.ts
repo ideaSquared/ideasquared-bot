@@ -196,14 +196,32 @@ describe('deployables board', () => {
 		expect(lines(laterAds(images({ 'service-pets': 'failed' })))[2]).toBe(`🔴 service-pets · failed at \`4687efd\` ${LATER_WHEN}`);
 	});
 
-	it('keeps a failure until the image deploys again', () => {
-		const failed = adsReport({ components: images({ 'service-chat': 'failed' }) });
-		const chat = IMAGES.indexOf('service-chat');
-		expect(lines(failed, laterAds(images({})))[chat]).toBe(`🔴 service-chat · failed at \`cebd189\` ${FIRST_WHEN}`);
-		expect(lines(failed, laterAds(images({ 'service-chat': 'deployed' })))[chat]).toBe(
-			`🟢 service-chat · ${adsCommit(LATER)} · ${LATER_WHEN}`,
-		);
+	it('clears a failure when the same deploy is run again and finds the image already running', () => {
+		const stopped = adsReport({ outcome: 'failed', components: images({ 'service-gateway': 'deployed', 'service-chat': 'failed' }) });
+		const again = adsReport({ at: LATER_AT, components: images({}) });
+		const shown = lines(stopped, again);
+		expect(shown[IMAGES.indexOf('service-chat')]).toBe(`🟢 service-chat · ${adsCommit(FIRST)} · ${LATER_WHEN}`);
+		expect(shown[0]).toBe(`🟢 service-gateway · ${adsCommit(FIRST)} · ${FIRST_WHEN}`);
 	});
+
+	it.each(['failed', 'rolled-back'] as const)(
+		'clears a %s mark when a later deploy ships, whether or not it changed the image',
+		(status) => {
+			const broken = adsReport({ outcome: 'failed', components: images({ 'service-chat': status }) });
+			const chat = `🟢 service-chat · ${adsCommit(LATER)} · ${LATER_WHEN}`;
+			expect(lines(broken, laterAds(images({})))).toContain(chat);
+			expect(lines(broken, laterAds(images({ 'service-chat': 'deployed' })))).toContain(chat);
+		},
+	);
+
+	it.each(['failed', 'rolled-back', 'blocked'] as const)(
+		'keeps a failure when a later deploy is %s and leaves the image alone',
+		(outcome) => {
+			const broken = adsReport({ outcome: 'failed', components: images({ 'service-chat': 'failed' }) });
+			const later = { ...laterAds(images({ 'service-pets': 'failed' })), outcome };
+			expect(lines(broken, later)).toContain(`🔴 service-chat · failed at \`cebd189\` ${FIRST_WHEN}`);
+		},
+	);
 
 	it("never lists shipper's own deploy and smoke entries", () => {
 		const own: Component[] = [
