@@ -59,18 +59,14 @@ describe('POST /report', () => {
 		});
 	});
 
-	it.each([
-		['needs-you', true],
-		['to-review', true],
-		['weekly-digest', true],
-		['security-ops', false],
-		['fin-ops-announcements', true],
-		['social-ops', false],
-	])('#%s pings: %s', async (channel, ping) => {
-		expect((await send({ ...report, channel, status: 'attention' })).status).toBe(200);
-		expect(postsTo(`${channel}-id`)[0].allowed_mentions.parse).toEqual(ping ? ['everyone'] : []);
-		expect(postsTo(`${channel}-id`)[0].content).toBe(ping ? '@everyone' : undefined);
-	});
+	it.each(['needs-you', 'to-review', 'weekly-digest', 'security-ops', 'task-reports', 'social-ops', 'fin-ops-announcements'])(
+		'posts to #%s without pinging anyone',
+		async (channel) => {
+			expect((await send({ ...report, channel, status: 'attention' })).status).toBe(200);
+			expect(postsTo(`${channel}-id`)[0].allowed_mentions).toEqual({ parse: [] });
+			expect(postsTo(`${channel}-id`)[0].content).toBeUndefined();
+		},
+	);
 
 	it('refuses a missing or wrong token, and an unset secret', async () => {
 		expect((await send(report, null)).status).toBe(401);

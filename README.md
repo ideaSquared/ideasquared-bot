@@ -49,15 +49,17 @@ ideaSquared's scheduled tasks post a short report to `POST /report`. The channel
 private **Management** category (Finance for fin-ops). The cron creates what is missing, starting the category with the
 **Dev** category's permissions, and moves a management channel back into it if it is anywhere else:
 
-| Channel                  | Gets                                                            | Pings `@everyone` |
-| ------------------------ | --------------------------------------------------------------- | ----------------- |
-| `#needs-you`             | problems and decisions waiting on the owner                     | yes               |
-| `#to-review`             | pull requests and drafts that are ready for the owner to review | yes               |
-| `#weekly-digest`         | the weekly digest                                               | yes               |
-| `#security-ops`          | how many security findings there are, never what they are       | no                |
-| `#social-ops`            | social planning and drafts                                      | no                |
-| `#task-reports`          | routine results                                                 | no                |
-| `#fin-ops-announcements` | the monthly bookkeeping result                                  | yes               |
+| Channel                  | Gets                                                            |
+| ------------------------ | --------------------------------------------------------------- |
+| `#needs-you`             | problems and decisions waiting on the owner                     |
+| `#to-review`             | pull requests and drafts that are ready for the owner to review |
+| `#weekly-digest`         | the weekly digest                                               |
+| `#security-ops`          | how many security findings there are, never what they are       |
+| `#social-ops`            | social planning and drafts                                      |
+| `#task-reports`          | routine results                                                 |
+| `#fin-ops-announcements` | the monthly bookkeeping result                                  |
+
+A report never pings anyone.
 
 ```json
 {
