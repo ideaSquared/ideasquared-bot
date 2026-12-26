@@ -60,7 +60,7 @@ const posted = (): { channel: string; message: Message }[] =>
 beforeEach(() => {
 	fetchMock = vi.fn(async (url: string) =>
 		url.endsWith('/guilds/1579227789201121361/roles')
-			? Response.json([{ id: 'team-id', name: 'AdoptDontShop' }])
+			? Response.json([{ id: 'team-id', name: 'Team' }])
 			: new Response('{}', { status: 200 }),
 	);
 	globalThis.fetch = fetchMock as unknown as typeof fetch;

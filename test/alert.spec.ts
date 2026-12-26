@@ -53,7 +53,7 @@ const posted = (): { channel: string; message: Message }[] =>
 		}));
 
 beforeEach(() => {
-	roles = [{ id: 'team-id', name: 'CreatrGrid' }];
+	roles = [{ id: 'team-id', name: 'Team' }];
 	fetchMock = vi.fn(async (url: string) =>
 		url.endsWith('/guilds/1579228636274499697/roles') ? Response.json(roles) : new Response('{}', { status: 200 }),
 	);
@@ -113,7 +113,7 @@ describe('POST /alert', () => {
 		const message = posted().find((p) => p.channel === 'cg-alerts-id')?.message;
 		expect(message?.content).toBeUndefined();
 		expect(message?.allowed_mentions).toEqual({ parse: [] });
-		expect(posted().find((p) => p.channel === 'logs-id')?.message.content).toContain('@CreatrGrid');
+		expect(posted().find((p) => p.channel === 'logs-id')?.message.content).toContain('@Team');
 	});
 
 	it('rejects a bad signature', async () => {

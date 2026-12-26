@@ -26,7 +26,7 @@ beforeEach(() => {
 	postStatus = 200;
 	fetchMock = vi.fn(async (url: string) => {
 		if (url.endsWith('/guilds/1066068524109414473/channels')) return Response.json(channels);
-		if (url.endsWith('/guilds/1066068524109414473/roles')) return Response.json([{ id: 'team-id', name: 'ideaSquared' }]);
+		if (url.endsWith('/guilds/1066068524109414473/roles')) return Response.json([{ id: 'team-id', name: 'Team' }]);
 		return url.includes('/channels/logs-id/') ? new Response('{}') : new Response('secret body', { status: postStatus });
 	});
 	globalThis.fetch = fetchMock as unknown as typeof fetch;
@@ -69,7 +69,7 @@ describe('POST /report', () => {
 		},
 	);
 
-	it.each(['attention', 'failed'])('pings the ideaSquared team role, never @everyone, when the status is %s', async (status) => {
+	it.each(['attention', 'failed'])('pings the Team role, never @everyone, when the status is %s', async (status) => {
 		expect((await send({ ...report, channel: 'needs-you', status })).status).toBe(200);
 		const [message] = postsTo('needs-you-id');
 		expect(message.content).toBe('<@&team-id>');
