@@ -110,7 +110,8 @@ const commitLines = (r: ShipReport): string[] => {
 
 // Room under Discord's limits: 6000 characters of text per embed, so cap what the fields can take.
 const EMBED_TEXT_LIMIT = 5900;
-const MAX_FIELDS = 10;
+// A report with more components than this is grouped here, and gets a deployables board (see board.ts).
+export const MAX_COMPONENT_FIELDS = 10;
 const MAX_FIELD_VALUE = 300;
 // Discord's own limit. A grouped report has at most four fields, so each can use all of it.
 const MAX_GROUP_VALUE = 1024;
@@ -130,7 +131,7 @@ const componentFields = (r: ShipReport) =>
 	}));
 
 // Joins as many items as fit in `max` characters and says how many were left out.
-const joinWithin = (items: string[], separator: string, max: number): string => {
+export const joinWithin = (items: string[], separator: string, max: number): string => {
 	const all = items.join(separator);
 	if (all.length <= max) return all;
 	const firstOf = (count: number) => [...items.slice(0, count), `…and ${items.length - count} more`].join(separator);
@@ -182,7 +183,7 @@ export const createShipEmbed = (r: ShipReport, project: Project) => {
 
 	const title = clip(r.breakGlass ? `🧨 ${titleOf(r)} (break glass)` : titleOf(r), 256);
 	const footer = clip(`${project.name} · ${r.repository}`, 2048);
-	const fields = r.components.length > MAX_FIELDS ? groupedFields(r) : componentFields(r);
+	const fields = r.components.length > MAX_COMPONENT_FIELDS ? groupedFields(r) : componentFields(r);
 	// Discord rejects an embed whose text adds up to more than 6000 characters; the description gets what is left.
 	const used = title.length + r.actor.length + footer.length + fields.reduce((n, f) => n + f.name.length + f.value.length, 0);
 	const descriptionBudget = Math.min(4096, EMBED_TEXT_LIMIT - used);

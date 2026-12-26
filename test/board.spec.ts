@@ -1,6 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { env as testEnv, reset, runInDurableObject } from 'cloudflare:test';
-import { applyReport, renderBoard, type BoardBindings, type BoardState, type ShipBoard } from '../src/board';
+import {
+	applyDeployables,
+	applyReport,
+	renderBoard,
+	renderDeployables,
+	type BoardBindings,
+	type BoardState,
+	type ShipBoard,
+} from '../src/board';
 import worker from '../src/index';
 import type { ShipReport } from '../src/ship';
 
@@ -127,6 +135,111 @@ describe('renderBoard limits', () => {
 	});
 });
 
+const FIRST = 'cebd18991ad509a396a1a90fe25477b9ee206087';
+const LATER = '4687efd1d3ff9c4b6fb24e45e2818533a59ea327';
+const FIRST_AT = '2026-12-01T10:00:00.000Z';
+const LATER_AT = '2026-12-01T12:00:00.000Z';
+const FIRST_WHEN = '<t:1796119200:R>';
+const LATER_WHEN = '<t:1796126400:R>';
+const IMAGES = [
+	...['gateway', 'auth', 'pets', 'rescue', 'applications', 'chat', 'notifications', 'matching', 'moderation', 'cms', 'audit', 'ops'].map(
+		(name) => `service-${name}`,
+	),
+	...['admin', 'client', 'rescue', 'backup'].map((name) => `app-${name}`),
+];
+
+type Component = ShipReport['components'][number];
+
+// Every image in the product: `unchanged` unless a status is given.
+const images = (changes: Record<string, Component['status']>, names = IMAGES): Component[] =>
+	names.map((name) => (changes[name] ? { name, status: changes[name] } : { name, status: 'skipped', detail: 'unchanged' }));
+
+const adsReport = (overrides: Partial<ShipReport> = {}) =>
+	report({ product: 'ads', repository: 'ideaSquared/adopt-dont-shop', environment: 'staging', sha: FIRST, at: FIRST_AT, ...overrides });
+const firstAds = adsReport({ components: images({ 'service-gateway': 'deployed', 'service-auth': 'deployed' }) });
+const laterAds = (components: Component[]) => adsReport({ sha: LATER, at: LATER_AT, components });
+
+const adsCommit = (sha: string) => `[\`${sha.slice(0, 7)}\`](https://github.com/ideaSquared/adopt-dont-shop/commit/${sha})`;
+
+describe('deployables board', () => {
+	const embedOf = (...reports: ShipReport[]) => {
+		const stored = reports.reduce(applyDeployables, empty).deployables?.['ads/staging'];
+		return stored && renderDeployables(stored, new Date('2026-12-01T12:20:00Z')).embeds[0];
+	};
+	const lines = (...reports: ShipReport[]) =>
+		embedOf(...reports)
+			?.description.split('\n')
+			.slice(1) ?? [];
+
+	it('shows the commit of each image that deployed, and that the others have not been seen to change', () => {
+		expect(embedOf(firstAds)?.title).toBe('🚢 ads deployables · staging');
+		expect(lines(firstAds)).toEqual([
+			`🟢 service-gateway · ${adsCommit(FIRST)} · ${FIRST_WHEN}`,
+			`🟢 service-auth · ${adsCommit(FIRST)} · ${FIRST_WHEN}`,
+			...IMAGES.slice(2).map((name) => `⚪ ${name} · no change seen yet`),
+		]);
+	});
+
+	it('moves only the images a later report deployed', () => {
+		const shown = lines(firstAds, laterAds(images({ 'service-gateway': 'deployed' })));
+		expect(shown[0]).toBe(`🟢 service-gateway · ${adsCommit(LATER)} · ${LATER_WHEN}`);
+		expect(shown.slice(1)).toEqual(lines(firstAds).slice(1));
+	});
+
+	it('keeps the previous commit when an image is rolled back or fails', () => {
+		const shown = lines(firstAds, laterAds(images({ 'service-gateway': 'rolled-back', 'service-auth': 'failed' })));
+		expect(shown[0]).toBe(`🟡 service-gateway · ${adsCommit(FIRST)} · rolled back from \`4687efd\` ${LATER_WHEN}`);
+		expect(shown[1]).toBe(`🔴 service-auth · ${adsCommit(FIRST)} · failed at \`4687efd\` ${LATER_WHEN}`);
+	});
+
+	it('claims no commit for a failed image it has never seen deploy', () => {
+		expect(lines(laterAds(images({ 'service-pets': 'failed' })))[2]).toBe(`🔴 service-pets · failed at \`4687efd\` ${LATER_WHEN}`);
+	});
+
+	it('keeps a failure until the image deploys again', () => {
+		const failed = adsReport({ components: images({ 'service-chat': 'failed' }) });
+		const chat = IMAGES.indexOf('service-chat');
+		expect(lines(failed, laterAds(images({})))[chat]).toBe(`🔴 service-chat · failed at \`cebd189\` ${FIRST_WHEN}`);
+		expect(lines(failed, laterAds(images({ 'service-chat': 'deployed' })))[chat]).toBe(
+			`🟢 service-chat · ${adsCommit(LATER)} · ${LATER_WHEN}`,
+		);
+	});
+
+	it("never lists shipper's own deploy and smoke entries", () => {
+		const own: Component[] = [
+			{ name: 'deploy', status: 'failed' },
+			{ name: 'smoke', status: 'failed' },
+		];
+		expect(lines(adsReport({ components: [...firstAds.components, ...own] }))).toEqual(lines(firstAds));
+	});
+
+	it('ignores a report with ten components or fewer', () => {
+		const small = laterAds(images({ 'service-gateway': 'deployed' }, IMAGES.slice(0, 10)));
+		expect(applyDeployables(empty, small)).toEqual(empty);
+		expect(lines(firstAds, small)).toEqual(lines(firstAds));
+	});
+
+	it('drops an image the product no longer has, and follows the order of the latest report', () => {
+		const names = IMAGES.filter((name) => name !== 'service-gateway').reverse();
+		const shown = lines(firstAds, laterAds(images({}, names)));
+		expect(shown.map((line) => line.split(' ')[1])).toEqual(names);
+		expect(shown).toContain(`🟢 service-auth · ${adsCommit(FIRST)} · ${FIRST_WHEN}`);
+	});
+
+	it('fits 17 images in their longest form, and says how many are left out when there are too many', () => {
+		const all = (count: number, status: Component['status']) =>
+			Array.from({ length: count }, (_, i): Component => ({ name: `service-notifications-${i + 10}`, status }));
+		const failing = (count: number) =>
+			embedOf(adsReport({ components: all(count, 'deployed') }), laterAds(all(count, 'rolled-back')))?.description ?? '';
+		expect(failing(17).length).toBeLessThanOrEqual(4096);
+		expect(failing(17)).toContain('service-notifications-26');
+		const clipped = failing(60);
+		expect(clipped.length).toBeLessThanOrEqual(4096);
+		const shown = clipped.split('\n').filter((line) => line.startsWith('🟡')).length;
+		expect(clipped.endsWith(`\n…and ${60 - shown} more`)).toBe(true);
+	});
+});
+
 // ---- Through the worker: first report posts the board, the next edits it.
 
 const sign = async (body: string) => {
@@ -241,5 +354,65 @@ describe('POST /ship board', () => {
 	it('skips the board when it is not bound', async () => {
 		await send(baseEnv, report());
 		expect(calls()).toHaveLength(1);
+	});
+
+	describe('for a product with many deployables', () => {
+		const BOARD_URL = 'https://discord.com/api/v10/channels/board-id/messages';
+		const env = { ...baseEnv, SHIP_BOARD: board.namespace };
+		const isDeployables = (init: RequestInit) => String(init.body).includes('ads deployables');
+		const boardCalls = () => calls().filter((c) => c.url.startsWith(BOARD_URL));
+		const ok = (id: string) => new Response(JSON.stringify({ id }), { status: 200 });
+
+		beforeEach(() => {
+			fetchMock.mockImplementation(async (_url: string, init: RequestInit) => ok(isDeployables(init) ? 'deployables-msg' : 'board-msg'));
+		});
+
+		it('posts a second message once, then edits both, starting from state saved before deployables existed', async () => {
+			const old = applyReport({ messageId: 'board-msg', entries: {} }, report());
+			await board.seed(old);
+			await send(env, firstAds);
+			expect(boardCalls()).toEqual([
+				{ url: `${BOARD_URL}/board-msg`, method: 'PATCH' },
+				{ url: BOARD_URL, method: 'POST' },
+			]);
+			expect((await board.saved())?.entries).toMatchObject(old.entries);
+
+			fetchMock.mockClear();
+			await send(env, laterAds(images({ 'service-pets': 'deployed' })));
+			expect(boardCalls()).toEqual([
+				{ url: `${BOARD_URL}/board-msg`, method: 'PATCH' },
+				{ url: `${BOARD_URL}/deployables-msg`, method: 'PATCH' },
+			]);
+
+			// Too few components: only the main board is touched.
+			fetchMock.mockClear();
+			await send(env, adsReport({ outcome: 'blocked' }));
+			expect(boardCalls()).toEqual([{ url: `${BOARD_URL}/board-msg`, method: 'PATCH' }]);
+		});
+
+		it('posts a new deployables message when the old one was deleted', async () => {
+			await send(env, firstAds);
+			fetchMock.mockClear();
+			fetchMock.mockImplementation(async (url: string) =>
+				url.endsWith('/deployables-msg') ? new Response('Unknown Message', { status: 404 }) : ok('fresh'),
+			);
+			await send(env, firstAds);
+			expect(boardCalls().map((c) => c.method)).toEqual(['PATCH', 'PATCH', 'POST']);
+			expect(await board.saved()).toMatchObject({ messageId: 'board-msg', deployables: { 'ads/staging': { messageId: 'fresh' } } });
+		});
+
+		it.each([
+			['the deployables message', true, { deployables: { 'ads/staging': { product: 'ads' } }, messageId: 'board-msg' }],
+			['the main board', false, { deployables: { 'ads/staging': { messageId: 'deployables-msg' } } }],
+		])('still updates the other one when %s fails, and logs it', async (_name, deployablesFail, saved) => {
+			fetchMock.mockImplementation(async (url: string, init: RequestInit) => {
+				if (url === BOARD_URL && isDeployables(init) === deployablesFail) return new Response('bad', { status: 400 });
+				return ok(isDeployables(init) ? 'deployables-msg' : 'board-msg');
+			});
+			expect((await send(env, firstAds)).status).toBe(200);
+			expect(boardCalls()).toHaveLength(2);
+			expect(await board.saved()).toMatchObject(saved);
+			expect(calls().slice(-1)[0]?.url).toBe('https://discord.com/api/v10/channels/logs-id/messages');
+		});
 	});
 });

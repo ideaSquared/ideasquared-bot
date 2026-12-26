@@ -194,11 +194,17 @@ extra line under the environment.
 
 - 🟢 shipped · 🟡 rolled back (the previous commit is shown as live) · 🔴 failed · ⛔ blocked (what was live stays live)
 - The board has one writer, the `ShipBoard` Durable Object (`SHIP_BOARD` binding). Reports that arrive together are
-  applied one after another, Discord calls included, so none is lost and only one board message is ever posted.
-  Its state and message id live in that object's storage; if the message is deleted, the next report posts a new one.
+  applied one after another, Discord calls included, so none is lost and each board message is posted only once.
+  Its state and message ids live in that object's storage; if the message is deleted, the next report posts a new one.
 - A board failure is logged to `#bot-logs` and never fails the report.
 
 The board only knows what shipper has reported since it started, so a product appears after its first ship.
+
+A product whose report has more than ten components (today `ads`, one per container image) also gets its own message in
+`#ship-status` for each environment, "🚢 ads deployables · staging", with a line per deployable: the commit it is running
+and when that shipped. Commits fill in as images deploy; until then a line says "no change seen yet". The commit is where
+the image last changed: an unchanged image at an older commit is identical to one built from the newest. A rolled-back
+(🟡) or failed (🔴) image keeps its last known commit, and the mark stays until that image next deploys.
 
 ## Break-glass approvals
 
