@@ -1,8 +1,9 @@
-// The live deploy board: one message in #ship-status, edited after every shipper report.
+// The live deploy board: one message in #ship-status, edited after every shipper report, plus one per
+// environment of each product with many deployables, showing what each of them is running.
 import { DurableObject } from 'cloudflare:workers';
 import { Env, SHIP_STATUS_ENV_VAR } from './config';
 import { editMessage, postToChannel } from './discord';
-import { ShipOutcome, ShipReport } from './ship';
+import { MAX_COMPONENT_FIELDS, ShipOutcome, ShipReport, joinWithin } from './ship';
 
 export type BoardBindings = { SHIP_BOARD?: DurableObjectNamespace<ShipBoard> };
 
@@ -19,7 +20,29 @@ export type BoardEntry = {
 	last: Attempt & { outcome: ShipOutcome };
 };
 
-export type BoardState = { messageId?: string; entries: Record<string, BoardEntry> };
+type Deployable = {
+	name: string;
+	// The commit it last changed at; missing until the bot has seen it deploy.
+	live?: { sha: string; at: string };
+	// The last attempt to change it, when that did not work.
+	problem?: { status: 'rolled-back' | 'failed'; sha: string; at: string };
+};
+
+export type DeployableBoard = {
+	product: string;
+	repository: string;
+	environment: string;
+	messageId?: string;
+	// In the order of the latest report.
+	deployables: Deployable[];
+};
+
+export type BoardState = {
+	messageId?: string;
+	entries: Record<string, BoardEntry>;
+	// Missing in state saved before deployables boards existed.
+	deployables?: Record<string, DeployableBoard>;
+};
 
 const emptyState = (): BoardState => ({ entries: {} });
 
@@ -34,8 +57,10 @@ const liveAfter = (report: ShipReport, before: Attempt | undefined): Attempt | u
 	return before;
 };
 
+const keyOf = (report: ShipReport) => `${report.product}/${report.environment}`;
+
 export const applyReport = (state: BoardState, report: ShipReport): BoardState => {
-	const key = `${report.product}/${report.environment}`;
+	const key = keyOf(report);
 	const before = state.entries[key];
 	const entry: BoardEntry = {
 		product: report.product,
@@ -52,6 +77,46 @@ export const applyReport = (state: BoardState, report: ShipReport): BoardState =
 		},
 	};
 	return { ...state, entries: { ...state.entries, [key]: entry } };
+};
+
+// shipper adds these to a report's components itself: `deploy` is the deploy job, `smoke` a failed smoke
+// check. Neither is something the product deploys.
+const SHIPPER_COMPONENTS: readonly string[] = ['deploy', 'smoke'];
+
+const hasDeployablesBoard = (report: ShipReport) => report.components.length > MAX_COMPONENT_FIELDS;
+
+const deployableAfter = (
+	{ name, status }: ShipReport['components'][number],
+	report: ShipReport,
+	before: Deployable | undefined,
+): Deployable => {
+	const attempt = { sha: report.sha, at: report.at };
+	if (status === 'deployed') return { name, live: attempt };
+	// Left alone. An earlier rollback or failure stays: not touching an image does not fix it.
+	if (status === 'skipped') return before ?? { name };
+	return { ...before, name, problem: { status, ...attempt } };
+};
+
+export const applyDeployables = (state: BoardState, report: ShipReport): BoardState => {
+	if (!hasDeployablesBoard(report)) return state;
+	const key = keyOf(report);
+	const before = state.deployables?.[key];
+	const board: DeployableBoard = {
+		...before,
+		product: report.product,
+		repository: report.repository,
+		environment: report.environment,
+		deployables: report.components
+			.filter((c) => !SHIPPER_COMPONENTS.includes(c.name))
+			.map((c) =>
+				deployableAfter(
+					c,
+					report,
+					before?.deployables.find((d) => d.name === c.name),
+				),
+			),
+	};
+	return { ...state, deployables: { ...state.deployables, [key]: board } };
 };
 
 const ICONS: Record<ShipOutcome, string> = { shipped: '🟢', 'rolled-back': '🟡', failed: '🔴', blocked: '⛔' };
@@ -146,22 +211,69 @@ export const renderBoard = (state: BoardState, now: Date) => {
 	};
 };
 
+const deployableLine = (repository: string, { name, live, problem }: Deployable): string => {
+	const label = clip(name, 100);
+	const at = live ? [commit(repository, live.sha)] : [];
+	if (problem) {
+		const what = problem.status === 'failed' ? 'failed at' : 'rolled back from';
+		// This commit is not a link: with two links a line, 17 lines would not fit in a description.
+		return [`${ICONS[problem.status]} ${label}`, ...at, `${what} \`${short(problem.sha)}\` ${when(problem.at)}`].join(' · ');
+	}
+	return live ? [`${ICONS.shipped} ${label}`, ...at, when(live.at)].join(' · ') : `⚪ ${label} · no change seen yet`;
+};
+
+const DESCRIPTION_MAX = 4096;
+
+export const renderDeployables = (board: DeployableBoard, now: Date) => {
+	const intro = 'What each deployable is running, updated after every ship.\n';
+	const lines = board.deployables.map((d) => deployableLine(board.repository, d));
+	return {
+		embeds: [
+			{
+				title: clip(`🚢 ${board.product} deployables · ${board.environment}`, 256),
+				description: intro + joinWithin(lines, '\n', DESCRIPTION_MAX - intro.length),
+				color: 0x5865f2,
+				footer: { text: '🟢 live · 🟡 rolled back · 🔴 failed · ⚪ no change seen yet' },
+				timestamp: now.toISOString(),
+			},
+		],
+	};
+};
+
 type Store = { get: () => Promise<BoardState | undefined>; put: (state: BoardState) => Promise<void> };
 
-// Records the report, then edits the board message, or posts a new one if it is missing.
+// Edits the message, or posts a new one if it is missing. Returns the new message's id.
+const editOrPost = async (token: string, channelId: string, messageId: string | undefined, body: unknown): Promise<string | undefined> => {
+	const edited = messageId ? await editMessage(token, channelId, messageId, body) : false;
+	return edited ? undefined : postToChannel(token, channelId, body);
+};
+
+const updateDeployables = async (store: Store, token: string, channelId: string, report: ShipReport, now: Date): Promise<void> => {
+	// Read again: the main board may just have saved its message id.
+	const state = await store.get();
+	const key = keyOf(report);
+	const board = state?.deployables?.[key];
+	if (!state || !board) return;
+	const messageId = await editOrPost(token, channelId, board.messageId, renderDeployables(board, now));
+	if (messageId) await store.put({ ...state, deployables: { ...state.deployables, [key]: { ...board, messageId } } });
+};
+
+// Records the report, then updates the board message and, when the report has one, its deployables message.
 const recordReport = async (store: Store, token: string, channelId: string, report: ShipReport, now: Date): Promise<void> => {
-	const state = applyReport((await store.get()) ?? emptyState(), report);
+	const state = applyDeployables(applyReport((await store.get()) ?? emptyState(), report), report);
 	// Saved before Discord is called, so a failed edit never loses what is live.
 	await store.put(state);
-	const body = renderBoard(state, now);
-	const edited = state.messageId ? await editMessage(token, channelId, state.messageId, body) : false;
-	if (edited) return;
-	const messageId = await postToChannel(token, channelId, body);
-	if (messageId) await store.put({ ...state, messageId });
+	try {
+		const messageId = await editOrPost(token, channelId, state.messageId, renderBoard(state, now));
+		if (messageId) await store.put({ ...state, messageId });
+	} finally {
+		// Runs even when the main board failed; that error still reaches the caller.
+		if (hasDeployablesBoard(report)) await updateDeployables(store, token, channelId, report, now);
+	}
 };
 
 // The one writer of the board. Reports from different products can arrive together; each waits
-// for the one before it, including its Discord calls, so none is lost and only one message is posted.
+// for the one before it, including its Discord calls, so none is lost and each message is posted only once.
 export class ShipBoard extends DurableObject<Env> {
 	private queue: Promise<unknown> = Promise.resolve();
 
