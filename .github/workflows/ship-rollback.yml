@@ -28,10 +28,9 @@ jobs:
       contents: read
       checks: read
       deployments: write
-    uses: ideaSquared/shipper/.github/workflows/deploy.yml@7839bde2edef52a5e58107bbf83e9b9760d7d52a # v1.0.0
+    uses: ideaSquared/shipper/.github/workflows/deploy.yml@529253b7e832f618e03f77036dcc9b708a7bf1e0 # v1.5.0
     with:
       environment: ${{ inputs.environment }}
       sha: ${{ inputs.sha }}
       rollback: true
-      shipper-ref: 7839bde2edef52a5e58107bbf83e9b9760d7d52a
     secrets: inherit
