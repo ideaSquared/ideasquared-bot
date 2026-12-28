@@ -199,7 +199,7 @@ environment, the version (when it has one) and commit live there, who shipped it
 extra line under the environment.
 
 The board is split into **Products**, **Tools** and **ideaSquared** (`BOARD_SECTIONS` in `src/config.ts`). A product
-listed in none of them appears under **Other** until it is added there. One that has been shut down goes in
+listed in none of them appears under **Other** until it is added there. One that has been shut down or finished goes in
 `BOARD_RETIRED`, which leaves it off the board.
 
 - 🟢 shipped · 🟡 rolled back (the previous commit is shown as live) · 🔴 failed · ⛔ blocked (what was live stays live)
