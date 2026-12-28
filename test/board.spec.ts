@@ -77,19 +77,10 @@ describe('renderBoard sections', () => {
 		renderBoard(products.map((product) => report({ product })).reduce(applyReport, empty), new Date()).embeds;
 
 	it('puts each product in its section, in order, and an unlisted one under Other', () => {
-		const embeds = render(
-			'brand-new',
-			'social-publisher',
-			'ideasquared-website',
-			'ideasquared-bot',
-			'agent-idea',
-			'gaminginit',
-			'creatrgrid',
-			'ads',
-		);
+		const embeds = render('brand-new', 'social-publisher', 'ideasquared-website', 'ideasquared-bot', 'agent-idea', 'creatrgrid', 'ads');
 		expect(embeds.map((e) => [e.title, e.fields?.map((f) => f.name)])).toEqual([
 			['🚢 ideaSquared deploys', undefined],
-			['Products', ['ads', 'creatrgrid', 'gaminginit']],
+			['Products', ['ads', 'creatrgrid']],
 			['Tools', ['agent-idea', 'ideasquared-bot']],
 			['ideaSquared', ['ideasquared-website', 'social-publisher']],
 			['Other', ['brand-new']],
@@ -102,8 +93,8 @@ describe('renderBoard sections', () => {
 		expect(embeds.map((e) => Boolean(e.footer))).toEqual([false, false, true]);
 	});
 
-	it('leaves out a retired product', () => {
-		expect(render('ads', 'gaminginit-bot').flatMap((e) => e.fields?.map((f) => f.name) ?? [])).toEqual(['ads']);
+	it('leaves out retired products', () => {
+		expect(render('ads', 'gaminginit', 'gaminginit-bot').flatMap((e) => e.fields?.map((f) => f.name) ?? [])).toEqual(['ads']);
 	});
 
 	it('says so when nothing has shipped yet', () => {
