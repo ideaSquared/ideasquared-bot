@@ -198,6 +198,10 @@ Every report also updates one message in `#ship-status` (`DISCORD_CHANNEL_SHIP_S
 environment, the version (when it has one) and commit live there, who shipped it and when. A failed, rolled-back or blocked attempt shows as an
 extra line under the environment.
 
+The board is split into **Products**, **Tools** and **ideaSquared** (`BOARD_SECTIONS` in `src/config.ts`). A product
+listed in none of them appears under **Other** until it is added there. One that has been shut down goes in
+`BOARD_RETIRED`, which leaves it off the board.
+
 - 🟢 shipped · 🟡 rolled back (the previous commit is shown as live) · 🔴 failed · ⛔ blocked (what was live stays live)
 - The board has one writer, the `ShipBoard` Durable Object (`SHIP_BOARD` binding). Reports that arrive together are
   applied one after another, Discord calls included, so none is lost and each board message is posted only once.
