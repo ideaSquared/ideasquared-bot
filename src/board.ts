@@ -1,7 +1,7 @@
 // The live deploy board: one message in #ship-status, edited after every shipper report, plus one per
 // environment of each product with many deployables, showing what each of them is running.
 import { DurableObject } from 'cloudflare:workers';
-import { Env, SHIP_STATUS_ENV_VAR } from './config';
+import { BOARD_OTHER, BOARD_RETIRED, BOARD_SECTIONS, Env, SHIP_STATUS_ENV_VAR } from './config';
 import { editMessage, postToChannel } from './discord';
 import { MAX_COMPONENT_FIELDS, ShipOutcome, ShipReport, joinWithin } from './ship';
 
@@ -167,51 +167,71 @@ const productValue = (entries: BoardEntry[]): string => {
 	return drift ? `${clip(body, FIELD_VALUE_MAX - drift.length - 1)}\n${drift}` : clip(body, FIELD_VALUE_MAX);
 };
 
-// Discord rejects an embed over 6000 characters in total or with more than 25 fields;
-// this leaves room for the title, description, footer and the overflow line.
+// Discord rejects a message whose embeds are over 6000 characters in total, or an embed with more than 25 fields;
+// this leaves room for the titles, description, footer and the overflow line.
 const FIELD_BUDGET = 5500;
 const MAX_FIELDS = 24;
 
 type Field = { name: string; value: string };
+type SectionField = Field & { section: string };
 
-// Keeps whole fields, in order, while they fit, then one line saying how many were left out.
-const withinBudget = (fields: readonly Field[]): Field[] => {
-	const { kept } = fields.reduce<{ kept: Field[]; used: number; full: boolean }>(
+// Keeps whole fields, in order, while they fit. The limits are shared by every section.
+const withinBudget = (fields: readonly SectionField[]): SectionField[] =>
+	fields.reduce<{ kept: SectionField[]; used: number; full: boolean }>(
 		(acc, field) => {
 			const size = field.name.length + field.value.length;
 			if (acc.full || acc.kept.length >= MAX_FIELDS || acc.used + size > FIELD_BUDGET) return { ...acc, full: true };
 			return { ...acc, kept: [...acc.kept, field], used: acc.used + size };
 		},
 		{ kept: [], used: 0, full: false },
-	);
-	const left = fields.length - kept.length;
-	return left > 0 ? [...kept, { name: '…', value: `${left} more product${left === 1 ? '' : 's'} not shown` }] : kept;
-};
+	).kept;
 
-export const renderBoard = (state: BoardState, now: Date) => {
+const SECTION_TITLES = [...BOARD_SECTIONS.map((s) => s.title), BOARD_OTHER];
+const sectionOf = (product: string) => BOARD_SECTIONS.find((s) => s.products.includes(product))?.title ?? BOARD_OTHER;
+
+type Embed = { title: string; description?: string; color: number; fields?: Field[]; footer?: { text: string }; timestamp?: string };
+
+// One message: a heading, then an embed for each section that has products. The last one carries the legend and time.
+export const renderBoard = (state: BoardState, now: Date): { embeds: Embed[] } => {
 	const byProduct = Object.values(state.entries).reduce<Record<string, BoardEntry[]>>(
 		(groups, e) => ({ ...groups, [e.product]: [...(groups[e.product] ?? []), e] }),
 		{},
 	);
-	const fields = withinBudget(
-		Object.keys(byProduct)
-			.sort()
-			.map((product) => ({
-				name: clip(product, 256),
-				value: productValue(byProduct[product] ?? []),
-			})),
+	const products = Object.keys(byProduct)
+		.filter((product) => !BOARD_RETIRED.includes(product))
+		.sort();
+	const all = SECTION_TITLES.flatMap((section) =>
+		products
+			.filter((product) => sectionOf(product) === section)
+			.map((product) => ({ section, name: clip(product, 256), value: productValue(byProduct[product] ?? []) })),
 	);
+	const kept = withinBudget(all);
+	const left = all.length - kept.length;
+	const sections = SECTION_TITLES.map((title): Embed => ({
+		title,
+		color: 0x5865f2,
+		fields: kept.filter((f) => f.section === title).map(({ name, value }) => ({ name, value })),
+	})).filter((embed) => embed.fields?.length);
+	const embeds: Embed[] = [
+		{
+			title: '🚢 ideaSquared deploys',
+			description: all.length > 0 ? 'What is live where, updated after every ship.' : 'No ships reported yet.',
+			color: 0x5865f2,
+		},
+		...sections,
+	];
+	const overflow = left > 0 ? [{ name: '…', value: `${left} more product${left === 1 ? '' : 's'} not shown` }] : [];
 	return {
-		embeds: [
-			{
-				title: '🚢 ideaSquared deploys',
-				description: fields.length > 0 ? 'What is live where, updated after every ship.' : 'No ships reported yet.',
-				color: 0x5865f2,
-				fields,
-				footer: { text: '🟢 live · 🟡 rolled back · 🔴 failed · ⛔ blocked' },
-				timestamp: now.toISOString(),
-			},
-		],
+		embeds: embeds.map((embed, i) =>
+			i < embeds.length - 1
+				? embed
+				: {
+						...embed,
+						fields: [...(embed.fields ?? []), ...overflow],
+						footer: { text: '🟢 live · 🟡 rolled back · 🔴 failed · ⛔ blocked' },
+						timestamp: now.toISOString(),
+					},
+		),
 	};
 };
 

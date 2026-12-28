@@ -98,6 +98,17 @@ export const PROJECTS: Record<string, Project> = {
 	'the-black-tower': { key: 'THE_BLACK_TOWER', name: 'The Black Tower', venture: 'wellyboot' },
 };
 
+// The sections of the live deploy board (see board.ts), in the order shown. `products` are the names shipper reports.
+// A product that is in none of them is shown under BOARD_OTHER, so it is never missing: add it here.
+export const BOARD_SECTIONS: readonly { title: string; products: readonly string[] }[] = [
+	{ title: 'Products', products: ['ads', 'creatrgrid', 'gaminginit'] },
+	{ title: 'Tools', products: ['agent-idea', 'ideasquared-bot'] },
+	{ title: 'ideaSquared', products: ['ideasquared-website', 'social-publisher'] },
+];
+export const BOARD_OTHER = 'Other';
+// Shut down, so left off the board. Their past reports stay in its storage.
+export const BOARD_RETIRED: readonly string[] = ['gaminginit-bot'];
+
 export type GitHubEventType =
 	'push' | 'pull_request' | 'issues' | 'discussion' | 'star' | 'fork' | 'release' | 'deployment_status' | 'check_run';
 

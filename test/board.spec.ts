@@ -63,17 +63,59 @@ describe('renderBoard', () => {
 			report({ outcome: 'failed' }),
 			report({ product: 'creatrgrid', repository: 'ideaSquared/creatrgrid', environment: 'staging' }),
 		].reduce(applyReport, empty);
-		const [embed] = renderBoard(state, new Date('2026-11-13T21:00:00Z')).embeds;
-		expect(embed?.fields.map((f) => f.name)).toEqual(['creatrgrid', 'ideasquared-website']);
-		const bot = embed?.fields[1]?.value ?? '';
+		const fields = renderBoard(state, new Date('2026-11-13T21:00:00Z')).embeds.flatMap((e) => e.fields ?? []);
+		expect(fields.map((f) => f.name)).toEqual(['creatrgrid', 'ideasquared-website']);
+		const bot = fields[1]?.value ?? '';
 		expect(bot).toContain('🔴 **production** · [`ad6b1d3`]');
 		expect(bot).toContain('last attempt [failed]');
 		expect(bot).toContain('`505da45`');
 	});
 });
 
+describe('renderBoard sections', () => {
+	const render = (...products: string[]) =>
+		renderBoard(products.map((product) => report({ product })).reduce(applyReport, empty), new Date()).embeds;
+
+	it('puts each product in its section, in order, and an unlisted one under Other', () => {
+		const embeds = render(
+			'brand-new',
+			'social-publisher',
+			'ideasquared-website',
+			'ideasquared-bot',
+			'agent-idea',
+			'gaminginit',
+			'creatrgrid',
+			'ads',
+		);
+		expect(embeds.map((e) => [e.title, e.fields?.map((f) => f.name)])).toEqual([
+			['🚢 ideaSquared deploys', undefined],
+			['Products', ['ads', 'creatrgrid', 'gaminginit']],
+			['Tools', ['agent-idea', 'ideasquared-bot']],
+			['ideaSquared', ['ideasquared-website', 'social-publisher']],
+			['Other', ['brand-new']],
+		]);
+	});
+
+	it('leaves out empty sections and puts the legend on the last embed only', () => {
+		const embeds = render('ads', 'agent-idea');
+		expect(embeds.map((e) => e.title)).toEqual(['🚢 ideaSquared deploys', 'Products', 'Tools']);
+		expect(embeds.map((e) => Boolean(e.footer))).toEqual([false, false, true]);
+	});
+
+	it('leaves out a retired product', () => {
+		expect(render('ads', 'gaminginit-bot').flatMap((e) => e.fields?.map((f) => f.name) ?? [])).toEqual(['ads']);
+	});
+
+	it('says so when nothing has shipped yet', () => {
+		const embeds = render();
+		expect(embeds).toHaveLength(1);
+		expect(embeds[0]?.description).toBe('No ships reported yet.');
+	});
+});
+
 describe('renderBoard versions', () => {
-	const value = (...reports: ShipReport[]) => renderBoard(reports.reduce(applyReport, empty), new Date()).embeds[0]?.fields[0]?.value ?? '';
+	const value = (...reports: ShipReport[]) =>
+		renderBoard(reports.reduce(applyReport, empty), new Date()).embeds[1]?.fields?.[0]?.value ?? '';
 
 	it('shows the live version, and the version of a failed attempt', () => {
 		const text = value(
@@ -91,7 +133,8 @@ describe('renderBoard versions', () => {
 });
 
 describe('renderBoard drift', () => {
-	const value = (...reports: ShipReport[]) => renderBoard(reports.reduce(applyReport, empty), new Date()).embeds[0]?.fields[0]?.value ?? '';
+	const value = (...reports: ShipReport[]) =>
+		renderBoard(reports.reduce(applyReport, empty), new Date()).embeds[1]?.fields?.[0]?.value ?? '';
 
 	it('links a production...staging compare when the two run different commits', () => {
 		const out = value(report({ sha: LIVE }), report({ environment: 'staging', sha: NEW }));
@@ -118,18 +161,19 @@ describe('renderBoard drift', () => {
 
 describe('renderBoard limits', () => {
 	it('stays inside Discord embed limits with many or long-named products', () => {
-		const state = Array.from({ length: 40 }, (_, i) =>
+		const long = Array.from({ length: 40 }, (_, i) =>
 			report({ product: `${'p'.repeat(300)}-${String(i).padStart(2, '0')}`, outcome: 'failed' }),
-		).reduce(applyReport, empty);
-		const [embed] = renderBoard(state, new Date()).embeds;
-		const fields = embed?.fields ?? [];
+		);
+		const listed = ['ads', 'agent-idea', 'social-publisher'].map((product) => report({ product }));
+		const { embeds } = renderBoard([...long, ...listed].reduce(applyReport, empty), new Date());
+		expect(embeds).toHaveLength(5);
+		const fields = embeds.flatMap((e) => e.fields ?? []);
+		// Discord's 6000 characters are for all embeds of a message together.
 		const total =
 			fields.reduce((n, f) => n + f.name.length + f.value.length, 0) +
-			(embed?.title.length ?? 0) +
-			(embed?.description.length ?? 0) +
-			(embed?.footer.text.length ?? 0);
+			embeds.reduce((n, e) => n + e.title.length + (e.description?.length ?? 0) + (e.footer?.text.length ?? 0), 0);
 		expect(total).toBeLessThanOrEqual(6000);
-		expect(fields.length).toBeLessThanOrEqual(25);
+		expect(embeds.every((e) => (e.fields?.length ?? 0) <= 25)).toBe(true);
 		expect(fields.every((f) => f.name.length <= 256 && f.value.length <= 1024)).toBe(true);
 		expect(fields[fields.length - 1]?.value).toMatch(/more products not shown$/);
 	});
