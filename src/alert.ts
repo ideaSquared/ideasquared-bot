@@ -1,10 +1,19 @@
 // Operational alerts from ideaSquared products, posted to the project's alerts channel. Critical alerts ping
 // @everyone, warnings ping the venture's team role and information pings nobody (see ping.ts).
 import { z } from 'zod';
-import { Project } from './config';
+import { Env, Project } from './config';
 import { Level, pingFor } from './ping';
 
 export const ALERT_SECRET_ENV_VAR = 'ALERT_SECRET';
+export const alertSecretEnvVar = (project: Project): string => `${ALERT_SECRET_ENV_VAR}_${project.key}`;
+
+// The secret an alert for this project must carry: the project's own once it is set, and the shared one until then.
+export const alertSecretFor = (env: Env, project: Project | undefined): string | undefined =>
+	(project && env[alertSecretEnvVar(project)]) || env[ALERT_SECRET_ENV_VAR];
+
+// The project an alert says it is for. Read before the signature is checked, only to choose the secret to check it with.
+export const claimedProject = (body: unknown): string | undefined => z.object({ project: z.string() }).safeParse(body).data?.project;
+
 export const ALERT_SIGNATURE_HEADER = 'X-Alert-Signature-256';
 
 export const AlertSchema = z.object({
@@ -36,8 +45,8 @@ export const createAlertMessage = (alert: Alert, project: Project, teamRoleId?: 
 	],
 });
 
-// Alertmanager's webhook body (version 4). Alertmanager cannot sign a body, so this route takes ALERT_SECRET as a
-// bearer token instead. Only the fields the message uses are read.
+// Alertmanager's webhook body (version 4). Alertmanager cannot sign a body, so this route takes the project's
+// alert secret as a bearer token instead. Only the fields the message uses are read.
 const Labels = z.record(z.string(), z.string());
 export const AlertmanagerSchema = z.object({
 	status: z.enum(['firing', 'resolved']),

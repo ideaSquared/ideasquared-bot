@@ -275,14 +275,16 @@ as the description and the source and project in the footer. A critical alert me
   `<project>-alerts` channel (as well as View Channel, Send Messages and Embed Links). Without it Discord still
   posts the alert, and `/alert` still answers 200, but nobody is notified.
 - Requests are checked with `X-Alert-Signature-256: sha256=<hex>` (HMAC-SHA256 of the raw body, like `/ship`) using the
-  `ALERT_SECRET` secret. Set the same value on each sending Worker (`wrangler secret put ALERT_SECRET`).
+  project's secret, `ALERT_SECRET_<PROJECT>` (for example `ALERT_SECRET_CREATRGRID`). A project without its own uses the
+  shared `ALERT_SECRET`; once its own is set, the shared one no longer works for it. The sending Worker keeps its copy
+  under the name `ALERT_SECRET`, so to give a project its own secret, change the value on the bot and on the sender together.
 - Responses: `200 {"ok": true}`; `401` missing or bad signature; `400` invalid body or unknown project; `503`
-  `ALERT_SECRET` is not configured; `502` Discord failed (also reported to `#bot-logs`, so the sender should retry).
+  no secret is configured for the project; `502` Discord failed (also reported to `#bot-logs`, so the sender should retry).
 
 ### From Alertmanager
 
 Alertmanager cannot sign a body, so it posts its standard webhook JSON to `POST /alert/alertmanager/<project>` with
-`Authorization: Bearer <ALERT_SECRET>` (`http_config.authorization` with a `credentials_file` in `webhook_configs`).
+`Authorization: Bearer <the project's alert secret>` (`http_config.authorization` with a `credentials_file` in `webhook_configs`).
 
 - Firing: 🚨 with an `@everyone` mention when the group's `severity` label is `critical`; ℹ️ with no ping when it is `info`; ⚠️ with
   `@Team` otherwise.
@@ -334,7 +336,8 @@ Secrets (`wrangler secret put <NAME>`):
 - `FIN_OPS_INBOX_URL` – optional, the folder the bookkeeping reminder links to; see [Fin-ops](#fin-ops)
 - `SHIP_NOTIFY_SECRET` – shared secret for shipper's deploy reports (`POST /ship`)
 - `SHIP_BREAK_GLASS_SECRET` – shared secret for `ship break-glass` (`POST /break-glass`); see [Break-glass approvals](#break-glass-approvals)
-- `ALERT_SECRET` – shared secret for product alerts (`POST /alert`)
+- `ALERT_SECRET_<PROJECT>` – per-project secret for product alerts (`POST /alert` and `POST /alert/alertmanager/<project>`)
+- `ALERT_SECRET` – shared secret for alerts from projects without their own; remove it once they all have one
 - `TASK_REPORT_SECRET` – shared secret for scheduled task reports (`POST /report`)
 - `MEDIA_ANNOUNCE_SECRET` – shared secret for copies of social posts (`POST /media`); set the same value on the sender
 - `GLITCHTIP_WEBHOOK_SECRET_<PROJECT>` – per-project secret for GlitchTip alerts (`POST /alert/glitchtip/<project>`), set for `ADS`
