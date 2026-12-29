@@ -156,6 +156,37 @@ describe('POST /alert', () => {
 		expect(res.status).toBe(400);
 	});
 
+	describe('when the project has its own secret', () => {
+		const own = { ...env, ALERT_SECRET_CREATRGRID: 'creatrgrid-secret', DISCORD_CHANNEL_PAIRFLIX_ALERTS: 'pf-alerts-id' };
+
+		it('accepts an alert signed with it, whatever the case of the project name', async () => {
+			expect((await send(alert, 'creatrgrid-secret', own)).status).toBe(200);
+			expect((await send({ ...alert, project: 'CreatrGrid' }, 'creatrgrid-secret', own)).status).toBe(200);
+			expect(posted().map((p) => p.channel)).toEqual(['cg-alerts-id', 'cg-alerts-id']);
+		});
+
+		it('rejects an alert signed with the shared secret', async () => {
+			expect((await send(alert, SECRET, own)).status).toBe(401);
+			expect(fetchMock).not.toHaveBeenCalled();
+		});
+
+		it("rejects another project's alert signed with it", async () => {
+			expect((await send({ ...alert, project: 'pairflix' }, 'creatrgrid-secret', own)).status).toBe(401);
+			expect(fetchMock).not.toHaveBeenCalled();
+		});
+
+		it('still takes the shared secret for a project without its own', async () => {
+			expect((await send({ ...alert, project: 'pairflix' }, SECRET, own)).status).toBe(200);
+			expect(posted().map((p) => p.channel)).toEqual(['pf-alerts-id']);
+		});
+
+		it('works without the shared secret, which the other projects then lack', async () => {
+			const { ALERT_SECRET: _omitted, ...ownOnly } = own;
+			expect((await send(alert, 'creatrgrid-secret', ownOnly)).status).toBe(200);
+			expect((await send({ ...alert, project: 'pairflix' }, 'creatrgrid-secret', ownOnly)).status).toBe(503);
+		});
+	});
+
 	it('answers 503 when ALERT_SECRET is not configured', async () => {
 		const { ALERT_SECRET: _omitted, ...withoutSecret } = env;
 		const res = await send(alert, SECRET, withoutSecret);

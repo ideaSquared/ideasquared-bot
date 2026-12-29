@@ -20,10 +20,11 @@ import {
 	secretEnvVar,
 } from './config';
 import {
-	ALERT_SECRET_ENV_VAR,
 	ALERT_SIGNATURE_HEADER,
 	AlertmanagerSchema,
 	AlertSchema,
+	alertSecretFor,
+	claimedProject,
 	createAlertmanagerMessage,
 	createAlertMessage,
 	levelOf,
@@ -424,30 +425,26 @@ const handleInteraction = async (request: Request, env: Env): Promise<Response> 
 	return Response.json({ type: REPLY.updateMessage, data: breakGlassMessage(known.data, state, project, Date.now()) });
 };
 
-// POST /alert: an operational alert from a product, signed with ALERT_SECRET.
+// POST /alert: an operational alert from a product, signed with its project's alert secret.
 const handleAlert = async (request: Request, env: Env): Promise<Response> => {
-	const secret = env[ALERT_SECRET_ENV_VAR];
-	if (!secret) return new Response(`Error: ${ALERT_SECRET_ENV_VAR} is not set`, { status: 503 });
+	const rawBody = await request.text();
+	const parsed = parseJson(rawBody);
+	const claimed = claimedProject(parsed);
+	const project = claimed === undefined ? undefined : projectFor(claimed);
+	const secret = alertSecretFor(env, project);
+	if (!secret) return new Response('Error: no alert secret is set', { status: 503 });
 	const token = env.DISCORD_BOT_TOKEN;
 	if (!token) return new Response('Error: DISCORD_BOT_TOKEN is not set', { status: 500 });
-	const rawBody = await request.text();
 	if (!(await verifySignature(secret, rawBody, request.headers.get(ALERT_SIGNATURE_HEADER)))) {
 		return new Response('Invalid signature', { status: 401 });
 	}
 
-	let parsed: unknown;
-	try {
-		parsed = JSON.parse(rawBody);
-	} catch {
-		return new Response('Body is not JSON', { status: 400 });
-	}
+	if (parsed === undefined) return new Response('Body is not JSON', { status: 400 });
 	const result = AlertSchema.safeParse(parsed);
 	if (!result.success) return new Response('Invalid alert', { status: 400 });
 	const alert = result.data;
+	if (!project) return new Response('Unknown project', { status: 400 });
 
-	const projectKey = alert.project.toLowerCase();
-	if (!Object.prototype.hasOwnProperty.call(PROJECTS, projectKey)) return new Response('Unknown project', { status: 400 });
-	const project = PROJECTS[projectKey];
 	const channelId = await channelFor(env, project, 'alerts');
 	if (!channelId) {
 		const msg = `No channel configured for ${project.name} alert (expected ${channelHint(project, 'alerts')})`;
@@ -465,18 +462,19 @@ const handleAlert = async (request: Request, env: Env): Promise<Response> => {
 		return new Response('Error sending message to Discord', { status: 502 });
 	}
 	await postToOverview(env, token, 'alerts', message);
-	log.info('alert posted', { project: projectKey, severity: alert.severity });
+	log.info('alert posted', { project: alert.project.toLowerCase(), severity: alert.severity });
 	return Response.json({ ok: true });
 };
 
-// POST /alert/alertmanager/<project>: Alertmanager's webhook, authorised with ALERT_SECRET as a bearer token.
+// POST /alert/alertmanager/<project>: Alertmanager's webhook, authorised with the project's alert secret as a bearer token.
 const handleAlertmanager = async (request: Request, env: Env, projectKey: string): Promise<Response> => {
-	const secret = env[ALERT_SECRET_ENV_VAR];
-	if (!secret) return new Response(`Error: ${ALERT_SECRET_ENV_VAR} is not set`, { status: 503 });
+	const project = Object.prototype.hasOwnProperty.call(PROJECTS, projectKey) ? PROJECTS[projectKey] : undefined;
+	const secret = alertSecretFor(env, project);
+	if (!secret) return new Response('Error: no alert secret is set', { status: 503 });
 	const token = env.DISCORD_BOT_TOKEN;
 	if (!token) return new Response('Error: DISCORD_BOT_TOKEN is not set', { status: 500 });
 	if (!(await verifyBearer(secret, request.headers.get('Authorization')))) return new Response('Unauthorized', { status: 401 });
-	if (!Object.prototype.hasOwnProperty.call(PROJECTS, projectKey)) return new Response('Unknown project', { status: 400 });
+	if (!project) return new Response('Unknown project', { status: 400 });
 
 	let parsed: unknown;
 	try {
@@ -488,7 +486,6 @@ const handleAlertmanager = async (request: Request, env: Env, projectKey: string
 	if (!result.success) return new Response('Invalid Alertmanager payload', { status: 400 });
 	const payload = result.data;
 
-	const project = PROJECTS[projectKey];
 	const channelId = await channelFor(env, project, 'alerts');
 	if (!channelId) {
 		const msg = `No channel configured for ${project.name} alert (expected ${channelHint(project, 'alerts')})`;
@@ -643,6 +640,14 @@ const handleGlitchTip = async (request: Request, env: Env, projectKey: string): 
 	await postToOverview(env, token, 'alerts', message);
 	log.info('glitchtip alert posted', { project: projectKey });
 	return Response.json({ ok: true });
+};
+
+const parseJson = (text: string): unknown => {
+	try {
+		return JSON.parse(text);
+	} catch {
+		return undefined;
+	}
 };
 
 const projectFor = (name: string): Project | undefined => {

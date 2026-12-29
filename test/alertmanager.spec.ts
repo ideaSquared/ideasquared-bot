@@ -152,6 +152,15 @@ describe('POST /alert/alertmanager/:project', () => {
 		expect(posted()).toEqual([]);
 	});
 
+	it("takes only the project's own secret once it is set", async () => {
+		const own = { ...env, ALERT_SECRET_ADS: 'ads-secret' };
+		expect((await send(firing, `Bearer ${SECRET}`, 'ads', own)).status).toBe(401);
+		expect((await send(firing, 'Bearer ads-secret', 'pairflix', own)).status).toBe(401);
+		expect(posted()).toEqual([]);
+		expect((await send(firing, 'Bearer ads-secret', 'ads', own)).status).toBe(200);
+		expect(posted().map((p) => p.channel)).toEqual(['ads-alerts-id']);
+	});
+
 	it('fails clearly when ALERT_SECRET is not set', async () => {
 		const { ALERT_SECRET, ...noSecret } = env;
 		expect((await send(firing, `Bearer ${SECRET}`, 'ads', noSecret)).status).toBe(503);
