@@ -57,6 +57,8 @@ export interface Project {
 	name: string;
 	/** GitHub repository ("owner/name") that an alert's runbook path is linked into */
 	repo?: string;
+	/** Products it deploys whose name is not the project's own; no other project may report them (see ship.ts) */
+	products?: readonly string[];
 	/** Key of VENTURES: the Discord server whose channels this project posts to, found by name */
 	venture?: string;
 }
@@ -93,13 +95,25 @@ export const PROJECTS: Record<string, Project> = {
 	ads: { key: 'ADS', name: 'AdoptDontShop', repo: 'ideaSquared/adopt-dont-shop', venture: 'adoptdontshop' },
 	pairflix: { key: 'PAIRFLIX', name: 'Pairflix', venture: 'pairflix' },
 	creatrgrid: { key: 'CREATRGRID', name: 'CreatrGrid', venture: 'creatrgrid' },
-	ideasquared: { key: 'IDEASQUARED', name: 'ideaSquared', venture: 'ideasquared' },
+	ideasquared: {
+		key: 'IDEASQUARED',
+		name: 'ideaSquared',
+		venture: 'ideasquared',
+		products: ['agent-idea', 'ideasquared-bot', 'ideasquared-website', 'social-publisher'],
+	},
 	'muck-in': { key: 'MUCK_IN', name: 'Muck In', venture: 'wellyboot' },
 	'the-black-tower': { key: 'THE_BLACK_TOWER', name: 'The Black Tower', venture: 'wellyboot' },
 };
 
+// Own keys only, so a name like `constructor` finds nothing.
+export const projectFor = (name: string): Project | undefined => {
+	const key = name.toLowerCase();
+	return Object.prototype.hasOwnProperty.call(PROJECTS, key) ? PROJECTS[key] : undefined;
+};
+
 // The sections of the live deploy board (see board.ts), in the order shown. `products` are the names shipper reports.
-// A product that is in none of them is shown under BOARD_OTHER, so it is never missing: add it here.
+// A product that is in none of them is shown under BOARD_OTHER, so it is never missing: add it here,
+// and to its project's `products` when it has another name.
 export const BOARD_SECTIONS: readonly { title: string; products: readonly string[] }[] = [
 	{ title: 'Products', products: ['ads', 'creatrgrid'] },
 	{ title: 'Tools', products: ['agent-idea', 'ideasquared-bot'] },

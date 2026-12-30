@@ -1,7 +1,25 @@
 // Deploy reports from ideaSquared/shipper (POST /ship), turned into one clear embed per deploy.
-import { Project } from './config';
+import { Env, PROJECTS, Project, projectFor } from './config';
 
+// Shared secret for the deploy reports of projects without their own.
 export const SHIP_SECRET_ENV_VAR = 'SHIP_NOTIFY_SECRET';
+export const shipSecretEnvVar = (project: Project): string => `${SHIP_SECRET_ENV_VAR}_${project.key}`;
+
+// The secret a report for this project must be signed with: the project's own once it is set, and the shared one until then.
+export const shipSecretFor = (env: Env, project: Project | undefined): string | undefined =>
+	(project && env[shipSecretEnvVar(project)]) || env[SHIP_SECRET_ENV_VAR];
+
+// The project a report says it is for. Read before the signature is checked, only to choose the secret to check it with.
+export const claimedShipProject = (body: unknown): Project | undefined =>
+	isObject(body) && isString(body.project) ? projectFor(body.project) : undefined;
+
+// Whether a product belongs to a project other than this one. A product that no project lists is allowed anywhere.
+export const isOtherProjectsProduct = (product: string, project: Project): boolean => {
+	const name = product.toLowerCase();
+	const owner = projectFor(name) ?? Object.values(PROJECTS).find((candidate) => candidate.products?.includes(name));
+	return owner !== undefined && owner !== project;
+};
+
 export const SHIP_SIGNATURE_HEADER = 'X-Ship-Signature-256';
 
 export type ShipOutcome = 'shipped' | 'rolled-back' | 'failed' | 'blocked';

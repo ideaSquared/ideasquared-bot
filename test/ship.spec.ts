@@ -171,6 +171,54 @@ describe('POST /ship', () => {
 		expect(await res.text()).toBe('Error: SHIP_NOTIFY_SECRET is not set');
 	});
 
+	describe('when the project has its own secret', () => {
+		const own = { ...env, SHIP_NOTIFY_SECRET_CREATRGRID: 'creatrgrid-secret', DISCORD_CHANNEL_CREATRGRID_DEPLOYMENTS: 'cg-deployments-id' };
+		const creatrgrid = { ...report, project: 'creatrgrid', product: 'creatrgrid', repository: 'ideaSquared/creatrgrid' };
+
+		it('accepts a report signed with it, whatever the case of the project name', async () => {
+			expect((await ship(creatrgrid, 'creatrgrid-secret', own)).status).toBe(200);
+			expect((await ship({ ...creatrgrid, project: 'CreatrGrid' }, 'creatrgrid-secret', own)).status).toBe(200);
+			expect(posted().map((p) => p.channel)).toEqual(['cg-deployments-id', 'cg-deployments-id']);
+		});
+
+		it('rejects a report signed with the shared secret', async () => {
+			expect((await ship(creatrgrid, SECRET, own)).status).toBe(401);
+			expect(fetchMock).not.toHaveBeenCalled();
+		});
+
+		it("rejects another project's report signed with it", async () => {
+			expect((await ship(report, 'creatrgrid-secret', own)).status).toBe(401);
+			expect(fetchMock).not.toHaveBeenCalled();
+		});
+
+		it('still takes the shared secret for a project without its own', async () => {
+			expect((await ship(report, SECRET, own)).status).toBe(200);
+			expect(posted().map((p) => p.channel)).toEqual(['gi-deployments-id']);
+		});
+
+		it('works without the shared secret, which the other projects then lack', async () => {
+			const { SHIP_NOTIFY_SECRET: _omitted, ...ownOnly } = own;
+			expect((await ship(creatrgrid, 'creatrgrid-secret', ownOnly)).status).toBe(200);
+			expect((await ship(report, SECRET, ownOnly)).status).toBe(500);
+		});
+	});
+
+	it.each(['creatrgrid', 'ADS'])("rejects %s, another project's product", async (product) => {
+		const res = await ship({ ...report, product });
+		expect(res.status).toBe(400);
+		expect(await res.text()).toBe('Invalid report: product belongs to another project');
+		expect(fetchMock).not.toHaveBeenCalled();
+	});
+
+	it("rejects one of ideaSquared's products reported by another project", async () => {
+		expect((await ship({ ...report, project: 'ads' })).status).toBe(400);
+		expect(fetchMock).not.toHaveBeenCalled();
+	});
+
+	it('accepts a product no project lists', async () => {
+		expect((await ship({ ...report, product: 'something-new' })).status).toBe(200);
+	});
+
 	it('keeps a huge report under Discord embed limits', async () => {
 		const long = 'x'.repeat(5000);
 		await ship({
