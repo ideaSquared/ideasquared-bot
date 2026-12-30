@@ -190,7 +190,15 @@ const images = (changes: Record<string, Component['status']>, names = IMAGES): C
 	names.map((name) => (changes[name] ? { name, status: changes[name] } : { name, status: 'skipped', detail: 'unchanged' }));
 
 const adsReport = (overrides: Partial<ShipReport> = {}) =>
-	report({ product: 'ads', repository: 'ideaSquared/adopt-dont-shop', environment: 'staging', sha: FIRST, at: FIRST_AT, ...overrides });
+	report({
+		project: 'ads',
+		product: 'ads',
+		repository: 'ideaSquared/adopt-dont-shop',
+		environment: 'staging',
+		sha: FIRST,
+		at: FIRST_AT,
+		...overrides,
+	});
 const firstAds = adsReport({ components: images({ 'service-gateway': 'deployed', 'service-auth': 'deployed' }) });
 const laterAds = (components: Component[]) => adsReport({ sha: LATER, at: LATER_AT, components });
 
@@ -342,6 +350,8 @@ describe('POST /ship board', () => {
 		DISCORD_BOT_TOKEN: 'bot-token',
 		SHIP_NOTIFY_SECRET: SECRET,
 		DISCORD_CHANNEL_IDEASQUARED_DEPLOYMENTS: 'gi-deployments-id',
+		DISCORD_CHANNEL_CREATRGRID_DEPLOYMENTS: 'cg-deployments-id',
+		DISCORD_CHANNEL_ADS_DEPLOYMENTS: 'ads-deployments-id',
 		DISCORD_CHANNEL_SHIP_STATUS: 'board-id',
 		DISCORD_CHANNEL_BOT_LOGS: 'logs-id',
 		DISCORD_CHANNEL_ALL_RELEASES: 'all-releases-id',
@@ -374,7 +384,7 @@ describe('POST /ship board', () => {
 
 		await Promise.all([
 			send(env, report()),
-			send(env, report({ product: 'creatrgrid', repository: 'ideaSquared/creatrgrid', project: 'ideasquared' })),
+			send(env, report({ product: 'creatrgrid', repository: 'ideaSquared/creatrgrid', project: 'creatrgrid' })),
 		]);
 		expect(Object.keys((await board.saved())?.entries ?? {}).sort()).toEqual(['creatrgrid/production', 'ideasquared-website/production']);
 		const boardCalls = calls().filter((c) => c.url.includes('/channels/board-id/'));

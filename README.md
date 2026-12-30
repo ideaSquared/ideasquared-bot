@@ -187,8 +187,14 @@ Repos that deploy with [ideaSquared/shipper](https://github.com/ideaSquared/ship
   share appears once. A group too long for Discord ends with how many were left out.
 
 The report's `project` must be a key of `PROJECTS`. Requests are checked with `X-Ship-Signature-256` (HMAC-SHA256
-of the body, like GitHub's webhook signature) using the `SHIP_NOTIFY_SECRET` secret. Set the same value as an org-level
-GitHub Actions secret so every repo's deploy can sign its report.
+of the body, like GitHub's webhook signature) using the project's secret, `SHIP_NOTIFY_SECRET_<PROJECT>` (for example
+`SHIP_NOTIFY_SECRET_CREATRGRID`). A project without its own uses the shared `SHIP_NOTIFY_SECRET`; once its own is set, the
+shared one no longer works for it. Shipper always reads a GitHub Actions secret called `SHIP_NOTIFY_SECRET`: the shared value
+is the org-level one, and a repo-level secret of that name overrides it for a project with its own. Change the bot and the
+repo (or every repo of the project) together.
+
+A product can only be reported by its own project: one named after a project (`ads`) belongs to it, and the others are listed
+in `products` in `PROJECTS`. A product nobody lists is accepted from any project.
 
 Once a repo deploys with shipper, untick **Deployment statuses** on its webhook, or both messages are posted.
 
@@ -334,7 +340,8 @@ Secrets (`wrangler secret put <NAME>`):
 
 - `DISCORD_BOT_TOKEN` – shared bot token
 - `FIN_OPS_INBOX_URL` – optional, the folder the bookkeeping reminder links to; see [Fin-ops](#fin-ops)
-- `SHIP_NOTIFY_SECRET` – shared secret for shipper's deploy reports (`POST /ship`)
+- `SHIP_NOTIFY_SECRET_<PROJECT>` – per-project secret for shipper's deploy reports (`POST /ship`)
+- `SHIP_NOTIFY_SECRET` – shared secret for reports from projects without their own; remove it once they all have one
 - `SHIP_BREAK_GLASS_SECRET` – shared secret for `ship break-glass` (`POST /break-glass`); see [Break-glass approvals](#break-glass-approvals)
 - `ALERT_SECRET_<PROJECT>` – per-project secret for product alerts (`POST /alert` and `POST /alert/alertmanager/<project>`)
 - `ALERT_SECRET` – shared secret for alerts from projects without their own; remove it once they all have one

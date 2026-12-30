@@ -17,6 +17,7 @@ import {
 	Project,
 	OVERVIEW_VENTURE,
 	overviewChannelName,
+	projectFor,
 	secretEnvVar,
 } from './config';
 import {
@@ -64,7 +65,16 @@ import { Level } from './ping';
 import { MEDIA_SECRET_ENV_VAR, MEDIA_SEEN_TTL_SECONDS, MediaPostSchema, createMediaMessage, mediaSeenKey, mediaServerName } from './media';
 import { StatusBindings, checkGitHubStatus } from './github-status';
 import { REPORT_SECRET_ENV_VAR, ReportSchema, createReportMessage, reportLevel } from './reports';
-import { SHIP_SECRET_ENV_VAR, SHIP_SIGNATURE_HEADER, ShipReport, createShipEmbed, invalidReason } from './ship';
+import {
+	SHIP_SECRET_ENV_VAR,
+	SHIP_SIGNATURE_HEADER,
+	ShipReport,
+	claimedShipProject,
+	createShipEmbed,
+	invalidReason,
+	isOtherProjectsProduct,
+	shipSecretFor,
+} from './ship';
 
 // Durable Object classes must be exported from the Worker's main module.
 export { ShipBoard } from './board';
@@ -259,28 +269,28 @@ const createDiscordEmbed = (payload: GitHubWebhookPayload, eventType: GitHubEven
 	};
 };
 
-// POST /ship: a deploy report from ideaSquared/shipper, signed with SHIP_NOTIFY_SECRET.
+// POST /ship: a deploy report from ideaSquared/shipper, signed with the project's ship secret.
 const handleShip = async (request: Request, env: Env): Promise<Response> => {
 	const token = env.DISCORD_BOT_TOKEN;
-	const secret = env[SHIP_SECRET_ENV_VAR];
-	if (!token || !secret) {
-		return new Response(`Error: ${!token ? 'DISCORD_BOT_TOKEN' : SHIP_SECRET_ENV_VAR} is not set`, { status: 500 });
-	}
+	if (!token) return new Response('Error: DISCORD_BOT_TOKEN is not set', { status: 500 });
 	const rawBody = await request.text();
+	const parsed = parseJson(rawBody);
+	const project = claimedShipProject(parsed);
+	const secret = shipSecretFor(env, project);
+	if (!secret) return new Response(`Error: ${SHIP_SECRET_ENV_VAR} is not set`, { status: 500 });
 	if (!(await verifySignature(secret, rawBody, request.headers.get(SHIP_SIGNATURE_HEADER)))) {
 		return new Response('Invalid signature', { status: 401 });
 	}
 
-	let parsed: unknown;
-	try {
-		parsed = JSON.parse(rawBody);
-	} catch {
-		return new Response('Body is not JSON', { status: 400 });
-	}
+	if (parsed === undefined) return new Response('Body is not JSON', { status: 400 });
 	const reason = invalidReason(parsed);
 	if (reason) return new Response(`Invalid report: ${reason}`, { status: 400 });
 	// invalidReason has checked every field ShipReport declares.
-	return deliverShipReport(env, token, parsed as ShipReport);
+	const report = parsed as ShipReport;
+	if (project && isOtherProjectsProduct(report.product, project)) {
+		return new Response('Invalid report: product belongs to another project', { status: 400 });
+	}
+	return deliverShipReport(env, token, report);
 };
 
 // Posts a checked report to the project's channel and the overview, and updates the board.
@@ -648,11 +658,6 @@ const parseJson = (text: string): unknown => {
 	} catch {
 		return undefined;
 	}
-};
-
-const projectFor = (name: string): Project | undefined => {
-	const key = name.toLowerCase();
-	return Object.prototype.hasOwnProperty.call(PROJECTS, key) ? PROJECTS[key] : undefined;
 };
 
 const getEventType = (request: Request): GitHubEventType | null => {
