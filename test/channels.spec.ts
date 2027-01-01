@@ -127,6 +127,10 @@ describe('venture channels', () => {
 			{ name: 'the-black-tower-releases', type: 0, parent_id: 'new-Releases', permission_overwrites: publicOverwrites },
 			{ name: 'the-black-tower-deployments', type: 0, parent_id: 'dev-cat', permission_overwrites: privateOverwrites },
 			{ name: 'the-black-tower-alerts', type: 0, parent_id: 'dev-cat', permission_overwrites: privateOverwrites },
+			{ name: 'gatehouse-github', type: 0, parent_id: 'dev-cat', permission_overwrites: privateOverwrites },
+			{ name: 'gatehouse-releases', type: 0, parent_id: 'new-Releases', permission_overwrites: publicOverwrites },
+			{ name: 'gatehouse-deployments', type: 0, parent_id: 'dev-cat', permission_overwrites: privateOverwrites },
+			{ name: 'gatehouse-alerts', type: 0, parent_id: 'dev-cat', permission_overwrites: privateOverwrites },
 			// Copies of social posts go in the public Info category itself
 			{ name: 'media-announcements', type: 0, parent_id: 'info-cat', permission_overwrites: publicOverwrites },
 		]);
@@ -229,7 +233,13 @@ describe('venture channels', () => {
 	it('creates nothing when the category is missing, so a private channel cannot come out public', async () => {
 		guildChannels = [info];
 		await runCron();
-		expect(created().map((c) => c.body.name)).toEqual(['Releases', 'muck-in-releases', 'the-black-tower-releases', 'media-announcements']);
+		expect(created().map((c) => c.body.name)).toEqual([
+			'Releases',
+			'muck-in-releases',
+			'the-black-tower-releases',
+			'gatehouse-releases',
+			'media-announcements',
+		]);
 		expect(postBody('logs-id').content).toContain('#muck-in-github: no Dev category the bot can see in the Wellyboot Games server');
 	});
 

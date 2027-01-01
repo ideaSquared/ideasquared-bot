@@ -14,6 +14,7 @@ One GitHub webhook per project, pointing at `https://<worker>/<project>`:
 | `/ideasquared`     | ideaSquared                                                 |
 | `/muck-in`         | Muck In, a Wellyboot Games game (see [Ventures](#ventures)) |
 | `/the-black-tower` | The Black Tower, a Wellyboot Games game                     |
+| `/gatehouse`       | Project Gatehouse, a Wellyboot Games game                   |
 
 Events → channels (see `src/config.ts`):
 
@@ -134,13 +135,13 @@ repository is public): `pnpm exec wrangler secret put FIN_OPS_INBOX_URL`.
 ideaSquared is the parent company. Each venture under it has its own Discord server, made from the venture server
 template, holding the channels of its projects:
 
-| Server          | Projects                                       |
-| --------------- | ---------------------------------------------- |
-| AdoptDontShop   | AdoptDontShop (`ads`)                          |
-| Pairflix        | Pairflix                                       |
-| CreatrGrid      | CreatrGrid                                     |
-| Wellyboot Games | one project per game: Muck In, The Black Tower |
-| ideaSquared     | ideaSquared (no venture server of its own yet) |
+| Server          | Projects                                                          |
+| --------------- | ----------------------------------------------------------------- |
+| AdoptDontShop   | AdoptDontShop (`ads`)                                             |
+| Pairflix        | Pairflix                                                          |
+| CreatrGrid      | CreatrGrid                                                        |
+| Wellyboot Games | one project per game: Muck In, The Black Tower, Project Gatehouse |
+| ideaSquared     | ideaSquared (no venture server of its own yet)                    |
 
 The ideaSquared server gives the overview of every venture (see [ideaSquared overview](#ideasquared-overview)) and keeps
 the shared channels (`#bot-logs`, `#ship-status`, `#github-status`, domain alerts), configured by ID.
@@ -348,7 +349,7 @@ Secrets (`wrangler secret put <NAME>`):
 - `TASK_REPORT_SECRET` – shared secret for scheduled task reports (`POST /report`)
 - `MEDIA_ANNOUNCE_SECRET` – shared secret for copies of social posts (`POST /media`); set the same value on the sender
 - `GLITCHTIP_WEBHOOK_SECRET_<PROJECT>` – per-project secret for GlitchTip alerts (`POST /alert/glitchtip/<project>`), set for `ADS`
-- `GITHUB_WEBHOOK_SECRET_<PROJECT>` – per-project GitHub webhook secret (`ADS`, `PAIRFLIX`, `CREATRGRID`, `IDEASQUARED`, `MUCK_IN`, `THE_BLACK_TOWER`); set the same value in that repo's webhook settings. Requests without a valid `X-Hub-Signature-256` are rejected.
+- `GITHUB_WEBHOOK_SECRET_<PROJECT>` – per-project GitHub webhook secret (`ADS`, `PAIRFLIX`, `CREATRGRID`, `IDEASQUARED`, `MUCK_IN`, `THE_BLACK_TOWER`, `GATEHOUSE`); set the same value in that repo's webhook settings. Requests without a valid `X-Hub-Signature-256` are rejected.
 
 Shared channel IDs (not secret; `wrangler.jsonc` `vars`). Project channels are found by name (see [Ventures](#ventures)); a
 `DISCORD_CHANNEL_<PROJECT>_<KIND>` var (KIND `GITHUB`, `RELEASES`, `DEPLOYMENTS` or `ALERTS`) overrides that if ever needed.
