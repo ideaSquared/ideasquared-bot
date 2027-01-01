@@ -78,7 +78,8 @@ describe('POST /alert', () => {
 	it('copies the alert to #all-alerts in the ideaSquared server without a second @everyone', async () => {
 		expect((await send(alert)).status).toBe(200);
 		const copy = fetchMock.mock.calls.find(([url]) => String(url).includes('/channels/all-alerts-id/'));
-		const message = JSON.parse(String((copy?.[1] as RequestInit).body)) as Message;
+		if (!copy) throw new Error('no message was sent to #all-alerts');
+		const message = JSON.parse(String((copy[1] as RequestInit).body)) as Message;
 		expect(message.content).toBeUndefined();
 		expect(message.allowed_mentions).toEqual({ parse: [] });
 		expect(message.embeds[0].footer.text).toBe('creatrgrid-api · CreatrGrid');
