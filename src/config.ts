@@ -103,6 +103,7 @@ export const PROJECTS: Record<string, Project> = {
 	},
 	'muck-in': { key: 'MUCK_IN', name: 'Muck In', venture: 'wellyboot' },
 	'the-black-tower': { key: 'THE_BLACK_TOWER', name: 'The Black Tower', venture: 'wellyboot' },
+	gatehouse: { key: 'GATEHOUSE', name: 'Project Gatehouse', venture: 'wellyboot' },
 };
 
 // Own keys only, so a name like `constructor` finds nothing.
