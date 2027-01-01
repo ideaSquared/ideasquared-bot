@@ -28,6 +28,7 @@ jobs:
       contents: read
       checks: read
       deployments: write
+      actions: read # the gate reads whether an unfinished deploy's run is over
     uses: ideaSquared/shipper/.github/workflows/deploy.yml@529253b7e832f618e03f77036dcc9b708a7bf1e0 # v1.5.0
     with:
       environment: ${{ inputs.environment }}
