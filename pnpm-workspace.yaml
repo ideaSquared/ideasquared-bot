@@ -1,3 +1,7 @@
 allowBuilds:
   esbuild: true
   workerd: true
+
+overrides:
+  # miniflare pins ws 8.23.1, which has open advisories. Remove once miniflare asks for a patched ws.
+  'ws@<8.23.4': '8.23.4'
